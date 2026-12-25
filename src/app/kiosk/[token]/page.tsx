@@ -33,6 +33,8 @@ export default async function KioskPage({ params }: { params: Promise<{ token: s
       token={token}
       branchName={branch.name}
       currency={branch.currency}
+      taxRateBp={branch.taxRateBp}
+      serviceChargeBp={branch.serviceChargeBp}
       categories={toComposerCategories(menu.categories)}
     />
   );

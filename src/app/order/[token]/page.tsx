@@ -34,6 +34,8 @@ export default async function TableOrderPage({ params }: { params: Promise<{ tok
       tableNumber={context.tableNumber}
       branchName={context.branch.name}
       currency={context.branch.currency}
+      taxRateBp={context.branch.taxRateBp}
+      serviceChargeBp={context.branch.serviceChargeBp}
       categories={toComposerCategories(menu.categories)}
     />
   );

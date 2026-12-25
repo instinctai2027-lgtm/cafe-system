@@ -18,8 +18,8 @@ import type { OutboxEntry } from '@/lib/offline/types';
 export type SubmitOutcome =
   | { status: 'sent'; orderNumber: number | null }
   | { status: 'queued' }
-  | { status: 'review'; message: string }
-  | { status: 'failed'; message: string };
+  | { status: 'review'; message: string; code?: string }
+  | { status: 'failed'; message: string; code?: string };
 
 interface OrderResponse {
   order: { orderNumber: number };
@@ -37,6 +37,7 @@ export function useOutbox() {
   );
   const outboxRef = useRef<Outbox | null>(null);
   const [pending, setPending] = useState(0);
+  const [unsent, setUnsent] = useState(0);
   const [lastError, setLastError] = useState<string | null>(null);
 
   if (!outboxRef.current) {
@@ -78,7 +79,9 @@ export function useOutbox() {
   }
 
   const refresh = useCallback(async () => {
-    setPending(await outboxRef.current!.pendingCount());
+    const counts = await outboxRef.current!.counts();
+    setPending(counts.pending);
+    setUnsent(counts.needsReview + counts.failed);
   }, []);
 
   const flush = useCallback(async () => {
@@ -115,10 +118,21 @@ export function useOutbox() {
       }
       const message = after.lastErrorMessage ?? 'The order was not accepted.';
       setLastError(message);
-      return { status: after.status === 'needs_review' ? 'review' : 'failed', message };
+      return {
+        status: after.status === 'needs_review' ? 'review' : 'failed',
+        message,
+        code: after.lastErrorCode,
+      };
     },
     [refresh, storage],
   );
 
-  return { submit, flush, pending, lastError, clearError: () => setLastError(null) };
+  /** Clears the orders the server refused, once the waiter has dealt with them. */
+  const discardUnsent = useCallback(async () => {
+    await outboxRef.current!.discardUnsent();
+    setLastError(null);
+    await refresh();
+  }, [refresh]);
+
+  return { submit, flush, pending, unsent, lastError, discardUnsent, clearError: () => setLastError(null) };
 }

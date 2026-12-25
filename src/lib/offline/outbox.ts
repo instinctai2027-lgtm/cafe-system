@@ -32,6 +32,8 @@ export interface Outbox {
   enqueue(endpoint: string, payload: unknown): Promise<OutboxEntry>;
   flush(limit?: number): Promise<FlushReport>;
   pendingCount(): Promise<number>;
+  counts(): Promise<{ pending: number; needsReview: number; failed: number }>;
+  discardUnsent(): Promise<number>;
 }
 
 /** Errors that a human has to resolve before the request can ever succeed. */
@@ -151,6 +153,27 @@ export function createOutbox(options: OutboxOptions): Outbox {
     async pendingCount() {
       const all = await options.storage.listAll();
       return all.filter((entry) => entry.status === 'pending' || entry.status === 'sending').length;
+    },
+
+    async counts() {
+      const all = await options.storage.listAll();
+      return {
+        pending: all.filter((entry) => entry.status === 'pending' || entry.status === 'sending').length,
+        needsReview: all.filter((entry) => entry.status === 'needs_review').length,
+        failed: all.filter((entry) => entry.status === 'failed').length,
+      };
+    },
+
+    /**
+     * Drops the orders the server refused. They are not in the kitchen and they
+     * are never retried, so the only thing keeping them is the record of the
+     * refusal - which is why a person has to clear them by hand.
+     */
+    async discardUnsent() {
+      const all = await options.storage.listAll();
+      const unsent = all.filter((entry) => entry.status === 'needs_review' || entry.status === 'failed');
+      for (const entry of unsent) await options.storage.delete(entry.id);
+      return unsent.length;
     },
   };
 }

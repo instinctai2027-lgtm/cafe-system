@@ -245,6 +245,21 @@ paid service, a persistent worker or extra infrastructure.
 - **The cashier cannot change the total.** The amount above the pay button is the order's
   own amount due, read-only; recording less than that is the explicit split-payment step,
   and the server still computes every total from the order's own subtotal.
+- **The screen and the till agree on the total.** The waiter tablet, the table QR page and
+  the kiosk show subtotal, service charge and tax as separate lines and the total below them,
+  computed with the same helpers the server prices with (`applyBasisPoints`), and that total
+  is what the order carries as `expectedTotalMinor`. Before this, the screen sent the subtotal
+  while the server priced subtotal + service + tax, so on any branch with a rate set every
+  order from a screen was refused as PRICE_CHANGED. `tests/unit/order-totals.test.ts` pins the
+  two calculations together.
+- **A refused order is visible, not silently queued.** If the server answers with a code that
+  needs a human (PRICE_CHANGED, PRODUCT_UNAVAILABLE, INSUFFICIENT_STOCK, MODIFIER_INVALID),
+  the order stays in the tablet's outbox as `needs_review`, the composer shows a plain
+  Arabic/English line saying nothing was sent and why, the cart is kept so it can be fixed,
+  and the header badge turns red with the count instead of saying "all sent". The badge is
+  also the dismiss button: those entries are never retried, so a person clears them.
+  `node scripts/offline-proof.mjs` proves this by changing the branch's rate under a running
+  tablet and checking the message, the badge and the held entry.
 - **Receipts** print the order-level discount and any per-item discount on its own line under
   the item, so a struck-down line is explained on the paper, not just on screen. The same
   lines go to the ESC/POS path.

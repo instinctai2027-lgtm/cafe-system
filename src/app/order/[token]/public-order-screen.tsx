@@ -11,6 +11,9 @@ interface PublicOrderScreenProps {
   tableNumber?: string | null;
   branchName: string;
   currency: string;
+  /** The branch's rates: the customer sees the total the counter will ask for. */
+  taxRateBp: number;
+  serviceChargeBp: number;
   categories: ComposerCategory[];
 }
 
@@ -20,6 +23,8 @@ export function PublicOrderScreen({
   tableNumber,
   branchName,
   currency,
+  taxRateBp,
+  serviceChargeBp,
   categories,
 }: PublicOrderScreenProps) {
   const { t } = useI18n();
@@ -82,6 +87,8 @@ export function PublicOrderScreen({
       <OrderComposer
         categories={categories}
         currency={currency}
+        taxRateBp={taxRateBp}
+        serviceChargeBp={serviceChargeBp}
         serviceTypes={mode === 'QR' ? ['DINE_IN'] : ['TAKEAWAY', 'DINE_IN']}
         submitLabel={t('composer.place')}
         onSubmit={submit}

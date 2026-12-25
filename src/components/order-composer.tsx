@@ -2,6 +2,7 @@
 
 import Image from 'next/image';
 import { useMemo, useState } from 'react';
+import { applyBasisPoints } from '@/lib/money';
 import { formatMoney } from '@/lib/ui/format';
 import { ApiError, apiFetch } from '@/lib/ui/api';
 import { useI18n } from '@/lib/i18n/client';
@@ -59,6 +60,20 @@ export interface ComposerTable {
   status: string;
 }
 
+type FailureKey =
+  | 'composer.failedPriceChanged'
+  | 'composer.failedProductUnavailable'
+  | 'composer.failedStock'
+  | 'composer.failedModifier';
+
+/** Server codes that mean the order cannot go as it stands. */
+const FAILURE_KEYS: Record<string, FailureKey> = {
+  PRICE_CHANGED: 'composer.failedPriceChanged',
+  PRODUCT_UNAVAILABLE: 'composer.failedProductUnavailable',
+  INSUFFICIENT_STOCK: 'composer.failedStock',
+  MODIFIER_INVALID: 'composer.failedModifier',
+};
+
 interface CartLine {
   key: string;
   product: ComposerProduct;
@@ -85,6 +100,14 @@ export interface SubmitResult {
 interface ComposerProps {
   categories: ComposerCategory[];
   currency: string;
+  /**
+   * The branch's rates. The screen shows what the customer actually pays, which
+   * is subtotal plus service charge plus tax - the same arithmetic the server
+   * does - and sends that total along as `expectedTotalMinor`. Leaving them out
+   * is only correct for a branch that charges neither.
+   */
+  taxRateBp?: number;
+  serviceChargeBp?: number;
   tables?: ComposerTable[];
   showTablePicker?: boolean;
   serviceTypes?: ('DINE_IN' | 'TAKEAWAY')[];
@@ -97,6 +120,8 @@ interface ComposerProps {
 export function OrderComposer({
   categories,
   currency,
+  taxRateBp = 0,
+  serviceChargeBp = 0,
   tables = [],
   showTablePicker = false,
   serviceTypes = ['DINE_IN'],
@@ -119,10 +144,15 @@ export function OrderComposer({
     [categories, activeCategory],
   );
 
-  const totalMinor = cart.reduce(
+  const subtotalMinor = cart.reduce(
     (sum, line) => sum + line.unitPriceMinor * line.quantity + line.modifiersTotalMinor * line.quantity,
     0,
   );
+  // Same helpers the server prices with, so the number on this screen and the
+  // number on the bill cannot drift apart.
+  const serviceChargeMinor = applyBasisPoints(subtotalMinor, serviceChargeBp);
+  const taxMinor = applyBasisPoints(subtotalMinor, taxRateBp);
+  const totalMinor = subtotalMinor + serviceChargeMinor + taxMinor;
 
   function addToCart(product: ComposerProduct, modifierIds: string[], quantity = 1) {
     const selected = product.modifierGroups
@@ -228,9 +258,14 @@ export function OrderComposer({
         text: result.message,
       });
     } catch (error) {
+      // A refused order has to say why, in the waiter's own words. These are the
+      // codes the outbox holds for review: each one means a person has to change
+      // something before the order can reach the kitchen.
+      const code = (error as { code?: string } | null)?.code;
+      const key = code ? FAILURE_KEYS[code] : undefined;
       setBanner({
         tone: 'error',
-        text: error instanceof ApiError ? error.message : 'The order could not be sent.',
+        text: key ? t(key) : error instanceof ApiError ? error.message : t('waiter.sendFailed'),
       });
     } finally {
       setBusy(false);
@@ -436,9 +471,29 @@ export function OrderComposer({
           className="w-full rounded-lg border border-neutral-200 px-2.5 py-2 text-sm"
         />
 
-        <div className="flex items-center justify-between border-t border-neutral-100 pt-3 text-base font-semibold">
-          <span>{t('common.total')}</span>
-          <span>{formatMoney(totalMinor, currency)}</span>
+        <div className="flex flex-col gap-1 border-t border-neutral-100 pt-3 text-sm">
+          {serviceChargeMinor > 0 || taxMinor > 0 ? (
+            <div className="flex items-center justify-between text-neutral-600">
+              <span>{t('composer.subtotal')}</span>
+              <span>{formatMoney(subtotalMinor, currency)}</span>
+            </div>
+          ) : null}
+          {serviceChargeMinor > 0 ? (
+            <div className="flex items-center justify-between text-neutral-600">
+              <span>{t('composer.serviceCharge')}</span>
+              <span>{formatMoney(serviceChargeMinor, currency)}</span>
+            </div>
+          ) : null}
+          {taxMinor > 0 ? (
+            <div className="flex items-center justify-between text-neutral-600">
+              <span>{t('composer.tax')}</span>
+              <span>{formatMoney(taxMinor, currency)}</span>
+            </div>
+          ) : null}
+          <div className="flex items-center justify-between text-base font-semibold">
+            <span>{t('common.total')}</span>
+            <span>{formatMoney(totalMinor, currency)}</span>
+          </div>
         </div>
 
         {banner ? (

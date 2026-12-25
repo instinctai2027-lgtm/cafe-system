@@ -40,6 +40,8 @@ export default async function WaiterTablePage({
       branches={branches}
       branchId={branch.id}
       currency={branch.currency}
+      taxRateBp={branch.taxRateBp}
+      serviceChargeBp={branch.serviceChargeBp}
       fixedTable={
         table
           ? {

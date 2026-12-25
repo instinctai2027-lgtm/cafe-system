@@ -10,6 +10,9 @@ interface WaiterScreenProps {
   branches: { id: string; name: string }[];
   branchId: string;
   currency: string;
+  /** The branch's rates, so the composer shows the total the till will ask for. */
+  taxRateBp: number;
+  serviceChargeBp: number;
   categories: ComposerCategory[];
   tables: ComposerTable[];
   /**
@@ -24,6 +27,8 @@ export function WaiterScreen({
   branches,
   branchId,
   currency,
+  taxRateBp,
+  serviceChargeBp,
   categories,
   tables,
   fixedTable = null,
@@ -52,7 +57,14 @@ export function WaiterScreen({
         message: t('waiter.queuedMessage', { count: outbox.pending }),
       };
     }
-    throw new Error(result.status === 'review' || result.status === 'failed' ? result.message : t('waiter.sendFailed'));
+    if (result.status === 'review' || result.status === 'failed') {
+      // The server refused this order. It is held on the tablet, never sent, and
+      // the composer shows why; the badge below stops saying "all sent".
+      const failure = new Error(result.message) as Error & { code?: string };
+      failure.code = result.code;
+      throw failure;
+    }
+    throw new Error(t('waiter.sendFailed'));
   }
 
   return (
@@ -72,6 +84,15 @@ export function WaiterScreen({
               className="rounded-full bg-amber-100 px-3 py-1.5 text-xs font-medium text-amber-900"
             >
               {t('waiter.queued', { count: outbox.pending })}
+            </button>
+          ) : outbox.unsent > 0 ? (
+            <button
+              type="button"
+              onClick={() => void outbox.discardUnsent()}
+              title={t('waiter.reviewHint')}
+              className="rounded-full bg-red-100 px-3 py-1.5 text-xs font-medium text-red-800"
+            >
+              {t('waiter.needsReview', { count: outbox.unsent })}
             </button>
           ) : (
             <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700">
@@ -123,6 +144,8 @@ export function WaiterScreen({
         repeatBranchId={branchId}
         categories={categories}
         currency={currency}
+        taxRateBp={taxRateBp}
+        serviceChargeBp={serviceChargeBp}
         tables={fixedTable ? [fixedTable] : takeawayOnly ? [] : tables}
         showTablePicker={!fixedTable && !takeawayOnly}
         serviceTypes={takeawayOnly ? ['TAKEAWAY'] : ['DINE_IN', 'TAKEAWAY']}

@@ -7,6 +7,7 @@
  * step can watch it.
  */
 import { getDb, getDbHandle } from '@/db';
+import { loadEnvFiles } from '@/lib/load-env';
 import { verifyAuditChain } from '@/server/services/audit-read';
 import type { SessionActor } from '@/server/auth/session';
 import { sql } from 'drizzle-orm';
@@ -37,6 +38,9 @@ async function actorFor(email: string): Promise<SessionActor> {
 }
 
 async function main(): Promise<void> {
+  // Runs from the project root, like every other script: pick up .env the same
+  // way the app and the seed do, so the bare command in the README works.
+  loadEnvFiles();
   const email = process.argv[2] ?? 'manager.maadi@demo.local';
   const actor = await actorFor(email);
   const result = await verifyAuditChain(getDb(), { actor });

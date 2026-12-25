@@ -135,7 +135,17 @@ export function hasPermission(
   const applicable = branchId
     ? actor.roles.filter((role) => roleCoversBranch(role, branchId))
     : actor.roles;
-  if (branchId && !actor.isPlatformAdmin && !actor.branchIds.includes(branchId)) return false;
+  /**
+   * A role that is not pinned to a branch is a tenant-wide role: an owner or a
+   * tenant administrator sees every branch of their own organisation without
+   * needing a row in `user_branches` for each one. Requiring that row is what
+   * told an owner "you are not assigned to this branch" on their own branch.
+   * A branch-pinned role still needs the assignment.
+   */
+  const coveredByTenantWideRole = actor.roles.some((role) => role.branchId === null);
+  if (branchId && !actor.isPlatformAdmin && !actor.branchIds.includes(branchId) && !coveredByTenantWideRole) {
+    return false;
+  }
   return applicable.some((role) => (ROLE_PERMISSIONS[role.code] ?? []).includes(permission));
 }
 

@@ -56,11 +56,20 @@ export function resolveTenantScope(actor: SessionActor, requestedTenantId: strin
   return requestedTenantId;
 }
 
-/** Branch access: tenant users must be assigned to the branch. */
+/**
+ * Branch access.
+ *
+ * A branch-pinned user has to be assigned to the branch. A tenant-wide role - an
+ * owner, or a tenant administrator, which is a role with no branch id - covers
+ * every branch of its own organisation without a `user_branches` row per branch.
+ * Without that, an owner is told they are not assigned to a branch of their own
+ * cafe, which is exactly what happened on the live organisation.
+ */
 export function assertBranchAccess(actor: SessionActor, tenantId: string, branchId: string): void {
   if (actor.isPlatformAdmin) return;
   if (actor.tenantId !== tenantId) throw errors.tenantForbidden();
-  if (!actor.branchIds.includes(branchId)) throw errors.branchForbidden();
+  const tenantWide = actor.roles.some((role) => role.branchId === null);
+  if (!tenantWide && !actor.branchIds.includes(branchId)) throw errors.branchForbidden();
 }
 
 export function assertCan(

@@ -29,6 +29,16 @@ async function loadBranchesForActor(db: Db, actor: SessionActor): Promise<Branch
     const rows = await db.select().from(branches).where(eq(branches.isActive, true));
     return rows.map(toView);
   }
+  // A tenant-wide role sees every branch of the organisation; a branch-pinned one
+  // sees only the branches it is assigned to.
+  const tenantWide = actor.isPlatformAdmin === true || actor.roles.some((role) => role.branchId === null);
+  if (tenantWide) {
+    const all = await db
+      .select()
+      .from(branches)
+      .where(and(eq(branches.tenantId, actor.tenantId), eq(branches.isActive, true)));
+    return all.map(toView);
+  }
   const ids = actor.branchIds.length > 0 ? actor.branchIds : ['00000000-0000-0000-0000-000000000000'];
   const rows = await db
     .select()

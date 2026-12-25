@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 import type { Database } from '@/db';
 import { withTransaction } from '@/db';
-import { discountCodeRedemptions, discountCodes, orders } from '@/db/schema';
+import { discountCodeRedemptions, discountCodes, orders, users } from '@/db/schema';
 import { assertBranchAccess, assertCan, resolveTenantScope } from '@/server/auth/actor';
 import type { SessionActor } from '@/server/auth/session';
 import { errors } from '@/server/errors';
@@ -295,21 +295,60 @@ export async function previewDiscountCode(
 }
 
 /** Redemptions for one code, newest first — the manager's own audit of its use. */
+export interface CodeRedemptionView {
+  readonly orderId: string;
+  /** The order number staff know, not a UUID. */
+  readonly orderNumber: number;
+  /** What the order was worth, so the discount can be read against it. */
+  readonly orderTotalMinor: number;
+  readonly appliedMinor: number;
+  readonly redeemedAt: string;
+  readonly redeemedBy: string | null;
+}
+
 export async function listCodeRedemptions(
   db: Database,
   params: { actor: SessionActor; codeId: string },
-): Promise<{ orderId: string; appliedMinor: number; redeemedAt: string }[]> {
+): Promise<CodeRedemptionView[]> {
   const tenantId = resolveTenantScope(params.actor, null);
   assertCan(params.actor, 'admin:manage', undefined);
   const rows = await db
     .select({
       orderId: discountCodeRedemptions.orderId,
+      orderNumber: orders.orderNumber,
+      orderTotalMinor: orders.totalMinor,
       appliedMinor: discountCodeRedemptions.appliedMinor,
       redeemedAt: discountCodeRedemptions.createdAt,
+      redeemedBy: users.fullName,
     })
     .from(discountCodeRedemptions)
+    .innerJoin(orders, and(eq(orders.tenantId, discountCodeRedemptions.tenantId), eq(orders.id, discountCodeRedemptions.orderId)))
+    .leftJoin(users, eq(users.id, discountCodeRedemptions.redeemedByUserId))
     .where(and(eq(discountCodeRedemptions.tenantId, tenantId), eq(discountCodeRedemptions.codeId, params.codeId)))
     .orderBy(desc(discountCodeRedemptions.createdAt))
     .limit(200);
   return rows.map((row) => ({ ...row, redeemedAt: row.redeemedAt.toISOString() }));
+}
+
+/**
+ * One code, with who created it.
+ *
+ * The list screen shows the state of every code; this answers "what is this one,
+ * and who made it" when a manager taps a row, so the creator travels with it.
+ */
+export async function getDiscountCode(
+  db: Database,
+  params: { actor: SessionActor; codeId: string },
+): Promise<DiscountCodeView & { createdByName: string | null }> {
+  const tenantId = resolveTenantScope(params.actor, null);
+  assertCan(params.actor, 'admin:manage', undefined);
+  const rows = await db
+    .select({ code: discountCodes, createdByName: users.fullName })
+    .from(discountCodes)
+    .leftJoin(users, eq(users.id, discountCodes.createdByUserId))
+    .where(and(eq(discountCodes.tenantId, tenantId), eq(discountCodes.id, params.codeId)))
+    .limit(1);
+  const row = rows[0];
+  if (!row) throw errors.notFound('Code not found.');
+  return { ...toView(row.code), createdByName: row.createdByName };
 }

@@ -58,6 +58,7 @@ export async function actorFor(email: string): Promise<SessionActor> {
     fullName: user.fullName,
     roles: roleRows.map((row) => ({ code: row.code as RoleCode, branchId: row.branchId })),
     branchIds: branchRows.map((row) => row.branchId),
+    mustChangePassword: false,
     expiresAt: new Date(Date.now() + 3_600_000),
   };
 }

@@ -24,6 +24,11 @@ export interface SessionActor {
   readonly fullName: string;
   readonly roles: readonly RoleAssignment[];
   readonly branchIds: readonly string[];
+  /**
+   * The password on this account was chosen by somebody else and has not been
+   * changed yet. The app keeps such a session on the change-password screen.
+   */
+  readonly mustChangePassword: boolean;
   readonly expiresAt: Date;
 }
 
@@ -76,6 +81,7 @@ export async function resolveSession(db: Database, token: string): Promise<Sessi
       isPlatformAdmin: users.isPlatformAdmin,
       email: users.email,
       fullName: users.fullName,
+      mustChangePassword: users.mustChangePassword,
       isActive: users.isActive,
       expiresAt: sessions.expiresAt,
     })
@@ -115,6 +121,7 @@ export async function resolveSession(db: Database, token: string): Promise<Sessi
     fullName: row.fullName,
     roles: roleRows.map((role) => ({ code: role.code as RoleCode, branchId: role.branchId })),
     branchIds: branchRows.map((branch) => branch.branchId),
+    mustChangePassword: row.mustChangePassword,
     expiresAt: row.expiresAt,
   };
 }

@@ -157,6 +157,8 @@ async function main(): Promise<void> {
           passwordHash,
           pinHash: null,
           isPlatformAdmin: false,
+          // The password was generated and printed once; its owner must replace it.
+          mustChangePassword: true,
         })
         .returning({ id: users.id });
       const userId = userRows[0]!.id;

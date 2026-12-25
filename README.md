@@ -83,6 +83,16 @@ and write: the tenant comes from the session, never from the request body.
 on a tenant requires naming it explicitly, and the access is written to the audit log
 (`platform.cross_tenant_access`).
 
+`OWNER` is the tenant-level equivalent and the one a cafe's proprietor gets: it covers
+every branch of its own organisation without a `user_branches` row per branch, and it
+deliberately does **not** carry `platform:cross_tenant`, so it can never reach another
+organisation. A branch role (`BRANCH_MANAGER`, `CASHIER`, `WAITER`, `BARISTA`) stays
+pinned to the branch on its assignment. A partnership has several equal owners and none
+of them outranks another: any owner may create another owner from `/admin/people`, and
+a branch manager may not create one at all. A tenant-wide role covers every branch in
+`hasPermission` and `assertBranchAccess`, which is what stopped an owner being told
+"you are not assigned to this branch" on their own branch.
+
 ### Idempotency
 The client generates the key before the first attempt and reuses it on every retry. The
 order row carries `(tenant_id, idempotency_key)` unique plus a SHA-256 of the canonical
@@ -269,6 +279,14 @@ paid service, a persistent worker or extra infrastructure.
 - **The admin screens carry the same verdict.** A banner above the content, for `admin:manage`
   roles only, naming each failing check with its number and its sentence, in Arabic and English.
   A waiter, cashier or kitchen screen never shows it: they cannot act on it mid-shift.
+- **Server messages are codes, and the screens own the words.** The API answers with a
+  stable code (`BRANCH_FORBIDDEN`, `PRICE_CHANGED`, ...) plus an English message for logs and
+  scripts. Every screen that shows a failure maps the code through
+  `src/lib/ui/error-message.ts` into the dictionary, so an Arabic screen cannot print an
+  English sentence and the same refusal reads the same way everywhere. A screen may rename
+  one code for its own context (the change-password screen reads `INVALID_CREDENTIALS` as
+  "the current password is not correct"). `tests/unit/error-message.test.ts` fails the build
+  if a new code has no sentence in either language.
 - **Error rate comes from real requests.** The API wrapper records every 5xx into
   `error_events` (path, status, code) and the check counts them; recording a failure can never
   be the reason a request fails.
@@ -280,7 +298,15 @@ paid service, a persistent worker or extra infrastructure.
   hold a real one: it refuses without `--keep` naming an organisation that exists, refuses when
   `--keep` and `--purge` match, prints both organisations' row counts before touching anything,
   and is a dry run until `--confirm` repeats the slug. `docs/go-live.md` is the ordered sequence.
-  **Not built:** forcing the first admin to change the generated password on first sign-in.
+- **A password somebody else chose has to be replaced by its owner.** Every account created
+  with a password another person picked - the tenant script's first admin, anyone added on
+  `/admin/people`, anyone whose password a manager resets - carries
+  `users.must_change_password`. The session resolves that flag on every request and the app
+  sends the person to `/account/password` and nowhere else until they set their own. The
+  endpoint requires the current password even though the session is trusted, refuses the
+  password already in use, clears the flag only on success and revokes every other session
+  on the account so the old password stops working on the tablet left open at the counter.
+  A PIN is not a login and does not trigger any of this.
 - **Reports** cover sales by day, product mix, payment mix, stock usage (from the inventory
   ledger) and shift history, each with CSV export.
 - **Payment providers**: only the counter adapter exists. `src/server/payments/provider.ts`

@@ -57,6 +57,8 @@ import type {
 
 export const roleCodeEnum = pgEnum('role_code', [
   'SUPER_ADMIN',
+  /** Tenant owner: every branch of one organisation, no cross-tenant power. */
+  'OWNER',
   'BRANCH_MANAGER',
   'CASHIER',
   'WAITER',
@@ -246,6 +248,12 @@ export const users = pgTable(
     passwordHash: text('password_hash').notNull(),
     /** scrypt hash of the 4-6 digit approval PIN; NULL when the user has none. */
     pinHash: text('pin_hash'),
+    /**
+     * Set when somebody else chose this account's password (a manager adding
+     * staff, a script creating the first owner). The app keeps the account on the
+     * change-password screen until the person sets their own.
+     */
+    mustChangePassword: boolean('must_change_password').notNull().default(false),
     isPlatformAdmin: boolean('is_platform_admin').notNull().default(false),
     isActive: boolean('is_active').notNull().default(true),
     lastLoginAt: timestamp('last_login_at', { withTimezone: true }),

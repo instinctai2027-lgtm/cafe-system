@@ -53,6 +53,7 @@ async function makeOwner(email: string, name: string): Promise<SessionActor> {
     fullName: name,
     roles: [{ code: 'SUPER_ADMIN', branchId: null }],
     branchIds: [],
+    mustChangePassword: false,
     expiresAt: new Date(Date.now() + 60_000),
   };
 }

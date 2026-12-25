@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { apiFetch, ApiError } from '@/lib/ui/api';
+import { errorMessage } from '@/lib/ui/error-message';
+
 import { useI18n } from '@/lib/i18n/client';
 import { DatePicker, formatDateLabel } from '@/components/date-picker';
 import { formatMoney } from '@/lib/ui/format';
@@ -90,7 +92,15 @@ export default function DiscountCodesPage() {
       setExpires('');
       await load();
     } catch (caught) {
-      setError(caught instanceof ApiError || caught instanceof Error ? caught.message : t('codes.createFailed'));
+      // A value this screen rejected itself is already translated; anything the
+      // server refuses arrives as a code and is translated here.
+      setError(
+        caught instanceof ApiError
+          ? errorMessage(caught, t, 'codes.createFailed')
+          : caught instanceof Error
+            ? caught.message
+            : t('codes.createFailed'),
+      );
     } finally {
       setBusy(false);
     }
@@ -104,7 +114,7 @@ export default function DiscountCodesPage() {
       setDetail(null);
       await load();
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : t('codes.createFailed'));
+      setError(errorMessage(caught, t, 'codes.createFailed'));
     } finally {
       setBusy(false);
     }
@@ -117,7 +127,7 @@ export default function DiscountCodesPage() {
       const data = await apiFetch<{ code: CodeDetail; redemptions: Redemption[] }>(`/api/discount-codes/${id}`);
       setDetail(data);
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : t('codes.createFailed'));
+      setError(errorMessage(caught, t, 'codes.createFailed'));
     } finally {
       setDetailBusy(false);
     }

@@ -4,7 +4,9 @@ import Image from 'next/image';
 import { useMemo, useState } from 'react';
 import { applyBasisPoints } from '@/lib/money';
 import { formatMoney } from '@/lib/ui/format';
-import { ApiError, apiFetch } from '@/lib/ui/api';
+import { apiFetch } from '@/lib/ui/api';
+import { errorMessage } from '@/lib/ui/error-message';
+
 import { useI18n } from '@/lib/i18n/client';
 
 /**
@@ -233,7 +235,7 @@ export function OrderComposer({
         text: t('composer.repeatResult', { order: data.last.orderNumber, added, skipped }),
       });
     } catch (caught) {
-      setBanner({ tone: 'error', text: caught instanceof ApiError ? caught.message : t('composer.repeatFailed') });
+      setBanner({ tone: 'error', text: errorMessage(caught, t, 'composer.repeatFailed') });
     } finally {
       setBusy(false);
     }
@@ -278,7 +280,7 @@ export function OrderComposer({
       const key = code ? FAILURE_KEYS[code] : undefined;
       setBanner({
         tone: 'error',
-        text: key ? t(key) : error instanceof ApiError ? error.message : t('waiter.sendFailed'),
+        text: key ? t(key) : errorMessage(error, t, 'waiter.sendFailed'),
       });
     } finally {
       setBusy(false);

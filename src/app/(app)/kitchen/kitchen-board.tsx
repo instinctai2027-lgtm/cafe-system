@@ -4,7 +4,9 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { OrderView } from '@/server/services/order-view';
 import { useI18n } from '@/lib/i18n/client';
-import { apiFetch, ApiError } from '@/lib/ui/api';
+import { apiFetch } from '@/lib/ui/api';
+import { errorMessage } from '@/lib/ui/error-message';
+
 import { createPoller } from '@/lib/polling';
 import { formatMoney, formatTime, minutesSince } from '@/lib/ui/format';
 
@@ -71,7 +73,7 @@ export function KitchenBoard({ branches, branchId, station, currency }: KitchenB
       });
       await load();
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : t('kitchen.updateFailed'));
+      setError(errorMessage(caught, t, 'kitchen.updateFailed'));
     } finally {
       setBusyItem(null);
     }

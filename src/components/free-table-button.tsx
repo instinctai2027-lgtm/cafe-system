@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ApiError, apiFetch } from '@/lib/ui/api';
+import { errorMessage } from '@/lib/ui/error-message';
+
 import { useI18n } from '@/lib/i18n/client';
 import { formatMoney } from '@/lib/ui/format';
 
@@ -51,7 +53,7 @@ export function FreeTableButton({
         setOpen(true);
         setMessage(null);
       } else if (caught instanceof ApiError) {
-        setMessage(caught.message);
+        setMessage(errorMessage(caught, t, 'waiter.sendFailed'));
         setOpen(true);
       } else {
         setMessage(t('waiter.sendFailed'));

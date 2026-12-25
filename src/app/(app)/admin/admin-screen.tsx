@@ -3,7 +3,9 @@
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useState } from 'react';
-import { apiFetch, ApiError } from '@/lib/ui/api';
+import { apiFetch } from '@/lib/ui/api';
+import { errorMessage } from '@/lib/ui/error-message';
+
 import { useI18n } from '@/lib/i18n/client';
 import { formatMoney, formatQuantity, formatTime } from '@/lib/ui/format';
 
@@ -56,7 +58,7 @@ export function AdminScreen({ branches, branchId, currency, products, inventory,
       await action();
       router.refresh();
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : t('admin.saveFailed'));
+      setError(errorMessage(caught, t, 'admin.saveFailed'));
     } finally {
       setBusy(null);
     }

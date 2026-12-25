@@ -6,6 +6,7 @@ import { listBranchesForActor } from '@/server/services/branches';
 import { AddPersonForm, PersonControls } from './people-admin';
 import { getLocale } from '@/lib/i18n/server';
 import { translate } from '@/lib/i18n/dictionary';
+import { roleLabel } from '@/lib/i18n/roles';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,6 +23,9 @@ export default async function PeoplePage({
   const query = params.q?.trim() ?? '';
   const people = await listUserDirectory(db, { actor, query });
   const branches = (await listBranchesForActor(db, actor)).map((branch) => ({ id: branch.id, name: branch.name }));
+  // Only an owner may add another owner; the server enforces it too.
+  const canCreateOwner =
+    actor.isPlatformAdmin || actor.roles.some((role) => role.code === 'OWNER' || role.code === 'SUPER_ADMIN');
 
   return (
     <div className="flex flex-col gap-4">
@@ -52,7 +56,7 @@ export default async function PeoplePage({
         ) : null}
       </form>
 
-      <AddPersonForm locale={locale} branches={branches} />
+      <AddPersonForm locale={locale} branches={branches} canCreateOwner={canCreateOwner} />
 
       <section className="rounded-xl border border-neutral-200 bg-white">
         <ul className="divide-y divide-neutral-100">
@@ -70,8 +74,8 @@ export default async function PeoplePage({
                     key={`${role.code}-${role.branchName ?? 'all'}`}
                     className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px]"
                   >
-                    {role.code.replace('_', ' ')}
-                    {role.branchName ? ` · ${role.branchName}` : ''}
+                    {roleLabel(role.code, locale)}
+                    {role.branchName ? ` · ${role.branchName}` : ` · ${t('users.allBranches')}`}
                   </span>
                 ))}
                 {person.roles.length === 0 ? <span className="text-xs text-neutral-400">—</span> : null}
@@ -91,7 +95,8 @@ export default async function PeoplePage({
                   isActive={person.isActive}
                   branches={branches}
                   currentRole={person.roles[0]?.code ?? 'WAITER'}
-                  currentBranchId={person.roles[0]?.branchId ?? person.branchIds[0] ?? branches[0]?.id ?? ''}
+                  currentBranchId={person.roles[0]?.branchId ?? person.branchIds[0] ?? ''}
+                  canCreateOwner={canCreateOwner}
                 />
               )}
             </li>

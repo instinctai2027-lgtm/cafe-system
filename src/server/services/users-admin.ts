@@ -107,6 +107,11 @@ function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
+/** Owners are equal; anyone who is one may make another. */
+function isOwner(actor: SessionActor): boolean {
+  return actor.isPlatformAdmin || actor.roles.some((role) => role.code === 'OWNER' || role.code === 'SUPER_ADMIN');
+}
+
 async function resolveRoleId(db: Db, roleCode: string): Promise<string> {
   const rows = await db.select({ id: roles.id }).from(roles).where(eq(roles.code, roleCode as never)).limit(1);
   const role = rows[0];
@@ -141,6 +146,9 @@ export async function createPerson(db: Database, input: CreatePersonInput): Prom
   if (input.roleCode === 'SUPER_ADMIN') {
     throw errors.forbidden('Platform administrators are not created from a branch console.');
   }
+  if (input.roleCode === 'OWNER' && !isOwner(input.actor)) {
+    throw errors.forbidden('Only an owner can add another owner.');
+  }
   if (input.branchId) assertBranchAccess(input.actor, tenantId, input.branchId);
 
   const roleId = await resolveRoleId(db, input.roleCode);
@@ -157,7 +165,9 @@ export async function createPerson(db: Database, input: CreatePersonInput): Prom
 
     const inserted = await tx
       .insert(users)
-      .values({ tenantId, email, fullName, passwordHash, pinHash, isActive: true })
+      // Somebody else chose this password, so the account is asked to change it
+      // the first time it signs in.
+      .values({ tenantId, email, fullName, passwordHash, pinHash, isActive: true, mustChangePassword: true })
       .returning({ id: users.id });
     const userId = inserted[0]!.id;
 
@@ -190,6 +200,9 @@ export async function setPersonRole(
   if (params.roleCode === 'SUPER_ADMIN') {
     throw errors.forbidden('Platform administrators are not assigned from a branch console.');
   }
+  if (params.roleCode === 'OWNER' && !isOwner(params.actor)) {
+    throw errors.forbidden('Only an owner can make someone else an owner.');
+  }
   if (params.branchId) assertBranchAccess(params.actor, tenantId, params.branchId);
 
   const roleId = await resolveRoleId(db, params.roleCode);
@@ -215,11 +228,13 @@ export async function setPersonRole(
       tenantId,
       branchId: params.branchId ?? null,
     });
+    // The role decides the reach: a tenant-wide role (branchId null) covers every
+    // branch and needs no assignment rows, while a branch role replaces them with
+    // the one branch it is pinned to. Leaving stale rows behind is what made a
+    // manager look assigned to a branch they had been moved off.
+    await tx.delete(userBranches).where(and(eq(userBranches.userId, params.userId), eq(userBranches.tenantId, tenantId)));
     if (params.branchId) {
-      await tx
-        .insert(userBranches)
-        .values({ userId: params.userId, branchId: params.branchId, tenantId })
-        .onConflictDoNothing();
+      await tx.insert(userBranches).values({ userId: params.userId, branchId: params.branchId, tenantId });
     }
 
     await writeAuditLog(tx, {
@@ -318,7 +333,9 @@ export async function resetPersonSecret(
     await tx
       .update(users)
       .set({
-        ...(passwordHash === undefined ? {} : { passwordHash }),
+        // A password a manager chose is a password its owner did not: they are
+        // sent to choose their own before they can work. A PIN is not a login.
+        ...(passwordHash === undefined ? {} : { passwordHash, mustChangePassword: true }),
         ...(pinHash === undefined ? {} : { pinHash }),
         updatedAt: new Date(),
       })

@@ -9,7 +9,7 @@ import { errors } from '@/server/errors';
  * place that can be trusted to say no.
  */
 
-export type RoleCode = 'SUPER_ADMIN' | 'BRANCH_MANAGER' | 'CASHIER' | 'WAITER' | 'BARISTA';
+export type RoleCode = 'SUPER_ADMIN' | 'OWNER' | 'BRANCH_MANAGER' | 'CASHIER' | 'WAITER' | 'BARISTA';
 
 export type Permission =
   | 'order:create'
@@ -62,6 +62,12 @@ export const ROLE_PERMISSIONS: Readonly<Record<RoleCode, readonly Permission[]>>
     'admin:manage',
     'platform:cross_tenant',
   ],
+  /**
+   * A cafe owner. Everything an owner does inside their own organisation, and
+   * deliberately nothing outside it: no `platform:cross_tenant`. A partnership
+   * has several of these, all equal.
+   */
+  OWNER: [...BRANCH_OPERATIONS, 'order:void', 'menu:manage', 'inventory:adjust', 'audit:read', 'admin:manage'],
   BRANCH_MANAGER: [
     ...BRANCH_OPERATIONS,
     'order:void',

@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { OrderView } from '@/server/services/order-view';
 import { useI18n } from '@/lib/i18n/client';
-import { apiFetch, ApiError } from '@/lib/ui/api';
+import { apiFetch } from '@/lib/ui/api';
+import { errorMessage } from '@/lib/ui/error-message';
+
 import { formatMoney, formatTime } from '@/lib/ui/format';
 import { createPoller } from '@/lib/polling';
 
@@ -121,7 +123,7 @@ export function CashierScreen({
       setCodeError(null);
     } catch (caught) {
       setCodePreview(null);
-      setCodeError(caught instanceof ApiError ? caught.message : t('cashier.codeInvalid'));
+      setCodeError(errorMessage(caught, t, 'cashier.codeInvalid'));
     }
   }
 
@@ -152,7 +154,7 @@ export function CashierScreen({
       );
       if (refreshed.order.status === 'PAID') setReceipt(refreshed.order);
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : t('cashier.paymentFailed'));
+      setError(errorMessage(caught, t, 'cashier.paymentFailed'));
     } finally {
       setBusy(false);
     }
@@ -205,7 +207,7 @@ export function CashierScreen({
       const refreshed = await apiFetch<{ order: OrderView }>(`/api/orders/${selected.id}`);
       setOrders((current) => current.map((order) => (order.id === refreshed.order.id ? refreshed.order : order)));
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : t('cashier.discountFailed'));
+      setError(errorMessage(caught, t, 'cashier.discountFailed'));
     } finally {
       setBusy(false);
     }
@@ -244,7 +246,7 @@ export function CashierScreen({
       const refreshed = await apiFetch<{ order: OrderView }>(`/api/orders/${selected.id}`);
       setOrders((current) => current.map((order) => (order.id === refreshed.order.id ? refreshed.order : order)));
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : t('cashier.discountFailed'));
+      setError(errorMessage(caught, t, 'cashier.discountFailed'));
     } finally {
       setBusy(false);
     }
@@ -264,7 +266,7 @@ export function CashierScreen({
       setShift(data.shift);
       setMessage(t('cashier.shiftOpened'));
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : t('cashier.openFailed'));
+      setError(errorMessage(caught, t, 'cashier.openFailed'));
     } finally {
       setBusy(false);
     }
@@ -286,7 +288,7 @@ export function CashierScreen({
       setShift(null);
       setMessage(t('cashier.shiftClosed'));
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : t('cashier.closeFailed'));
+      setError(errorMessage(caught, t, 'cashier.closeFailed'));
     } finally {
       setBusy(false);
     }

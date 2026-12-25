@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import { translate } from '@/lib/i18n/dictionary';
+import { messageForCode } from '@/lib/ui/error-message';
 import type { Locale } from '@/lib/i18n/dictionary';
 
 type Branch = {
@@ -20,15 +21,18 @@ type Branch = {
   isActive: boolean;
 };
 
-async function send(url: string, method: string, body: unknown): Promise<string | null> {
+type Translate = (key: Parameters<typeof translate>[1]) => string;
+
+/** As in the people screen: the server sends a code, the screen sends a sentence. */
+async function send(url: string, method: string, body: unknown, t: Translate): Promise<string | null> {
   const response = await fetch(url, {
     method,
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });
   if (response.ok) return null;
-  const payload = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
-  return payload?.error?.message ?? 'Something went wrong.';
+  const payload = (await response.json().catch(() => null)) as { error?: { code?: string } } | null;
+  return messageForCode(payload?.error?.code, t, 'error.unknown');
 }
 
 function percent(bp: number): string {
@@ -48,7 +52,7 @@ export function CreateBranchForm({ locale }: { locale: Locale }) {
       onSubmit={(event) => {
         event.preventDefault();
         startTransition(async () => {
-          const error = await send('/api/branches', 'POST', form);
+          const error = await send('/api/branches', 'POST', form, t);
           setMessage(error ?? t('users.saved'));
           if (!error) {
             setForm({ name: '', code: '', currency: 'EGP', timezone: 'Africa/Cairo' });
@@ -139,7 +143,7 @@ export function BranchSettings({ locale, branch }: { locale: Locale; branch: Bra
             phone: form.phone || null,
             receiptHeader: form.receiptHeader || null,
             receiptFooter: form.receiptFooter || null,
-          });
+          }, t);
           setMessage(error ?? t('users.saved'));
           if (!error) router.refresh();
         });
@@ -227,7 +231,7 @@ export function BranchSettings({ locale, branch }: { locale: Locale; branch: Bra
         disabled={pending}
         onClick={() =>
           startTransition(async () => {
-            const error = await send(`/api/branches/${branch.id}`, 'PATCH', { isActive: !branch.isActive });
+            const error = await send(`/api/branches/${branch.id}`, 'PATCH', { isActive: !branch.isActive }, t);
             setMessage(error ?? t('users.saved'));
             router.refresh();
           })

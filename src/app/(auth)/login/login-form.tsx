@@ -2,7 +2,9 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { ApiError, apiFetch } from '@/lib/ui/api';
+import { apiFetch } from '@/lib/ui/api';
+import { errorMessage } from '@/lib/ui/error-message';
+
 import { useI18n } from '@/lib/i18n/client';
 
 export function LoginForm() {
@@ -25,7 +27,7 @@ export function LoginForm() {
       router.replace('/');
       router.refresh();
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : t('login.error'));
+      setError(errorMessage(caught, t, 'login.error'));
     } finally {
       setBusy(false);
     }

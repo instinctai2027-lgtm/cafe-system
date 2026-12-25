@@ -52,6 +52,7 @@ export const SEED = {
   branchMaadi: id(10),
   branchZayed: id(11),
   roleSuperAdmin: id(20),
+  roleOwner: id(25),
   roleManager: id(21),
   roleCashier: id(22),
   roleWaiter: id(23),
@@ -264,6 +265,7 @@ export async function seedDemoData(db: Database): Promise<SeedSummary> {
     .insert(roles)
     .values([
       { id: SEED.roleSuperAdmin, code: 'SUPER_ADMIN', name: 'Super admin', description: 'Platform-level administrator' },
+      { id: SEED.roleOwner, code: 'OWNER', name: 'Owner', description: 'Owns the organisation: every branch, no cross-tenant power' },
       { id: SEED.roleManager, code: 'BRANCH_MANAGER', name: 'Branch manager' },
       { id: SEED.roleCashier, code: 'CASHIER', name: 'Cashier' },
       { id: SEED.roleWaiter, code: 'WAITER', name: 'Waiter' },

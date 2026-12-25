@@ -2,7 +2,9 @@
 
 import { useState } from 'react';
 import { OrderComposer, type ComposerCategory, type SubmitPayload } from '@/components/order-composer';
-import { apiFetch, ApiError } from '@/lib/ui/api';
+import { apiFetch } from '@/lib/ui/api';
+import { errorMessage } from '@/lib/ui/error-message';
+
 import { useI18n } from '@/lib/i18n/client';
 
 interface PublicOrderScreenProps {
@@ -46,7 +48,7 @@ export function PublicOrderScreen({
       setConfirmation({ orderNumber: data.order.orderNumber, totalMinor: data.order.totalMinor });
       return { status: 'sent' as const, message: t('public.sent') };
     } catch (caught) {
-      const message = caught instanceof ApiError ? caught.message : t('waiter.sendFailed');
+      const message = errorMessage(caught, t, 'waiter.sendFailed');
       setError(message);
       throw new Error(message);
     }

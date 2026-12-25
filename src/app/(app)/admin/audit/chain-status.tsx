@@ -3,6 +3,7 @@
 import { useState, useTransition } from 'react';
 
 import { translate } from '@/lib/i18n/dictionary';
+import { messageForCode } from '@/lib/ui/error-message';
 import type { Locale } from '@/lib/i18n/dictionary';
 
 interface Verification {
@@ -52,9 +53,9 @@ export function ChainStatus({ locale }: { locale: Locale }) {
               // A broken chain answers 409 with the same body shape, so the status is
               // read but not treated as a failure: the body carries the verdict.
               const response = await fetch('/api/audit/verify');
-              const payload = (await response.json()) as { data?: Verification; error?: { message?: string } };
+              const payload = (await response.json()) as { data?: Verification; error?: { code?: string } };
               if (payload.data) setResult(payload.data);
-              else setError(payload.error?.message ?? t('audit.chainError'));
+              else setError(messageForCode(payload.error?.code, t, 'audit.chainError'));
             } catch {
               setError(t('audit.chainError'));
             }

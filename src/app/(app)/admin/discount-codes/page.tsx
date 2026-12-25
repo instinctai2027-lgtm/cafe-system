@@ -55,7 +55,16 @@ export default function DiscountCodesPage() {
           kind,
           value: minor,
           reason: reason.trim(),
-          ...(expires ? { expiresAt: new Date(expires).toISOString() } : {}),
+          ...(expires
+            ? {
+                expiresAt: (() => {
+                  if (!/^\d{4}-\d{2}-\d{2}$/.test(expires.trim())) {
+                    throw new Error(t('codes.expiresFormat'));
+                  }
+                  return new Date(`${expires.trim()}T23:59:59`).toISOString();
+                })(),
+              }
+            : {}),
         }),
       });
       setMessage(t('codes.created', { code: code.trim().toUpperCase() }));
@@ -157,9 +166,11 @@ export default function DiscountCodesPage() {
           <label className="flex flex-col gap-1 text-xs">
             <span className="text-neutral-500">{t('codes.expires')}</span>
             <input
-              type="date"
               value={expires}
               onChange={(event) => setExpires(event.target.value)}
+              placeholder="YYYY-MM-DD"
+              inputMode="numeric"
+              dir="ltr"
               className="rounded border border-neutral-300 px-2 py-1.5 text-sm"
             />
           </label>

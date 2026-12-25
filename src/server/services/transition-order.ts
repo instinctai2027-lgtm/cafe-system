@@ -10,6 +10,7 @@ import type { TransitionOrderInput } from '@/server/validation/orders';
 import { writeAuditLog } from './audit';
 import { computeRequirements } from './create-order';
 import { deductStock, restockStock, type StockRequirements } from './inventory';
+import { releaseTableIfIdle } from './table-status';
 import { verifyManagerPin } from './manager-approval';
 import { loadOrderView, type OrderView } from './order-view';
 import { enqueueOutboxEvent, type OutboxEventType } from './outbox';
@@ -149,6 +150,11 @@ export async function transitionOrder(
 
     const updated = updatedRows[0];
     if (!updated) throw errors.versionConflict();
+
+    // Cancelling or voiding ends the order, so the table stops being busy.
+    if (rule.to === 'CANCELLED' || rule.to === 'VOID') {
+      await releaseTableIfIdle(tx, { tenantId, tableId: order.tableId, now });
+    }
 
     await writeAuditLog(tx, {
       tenantId,

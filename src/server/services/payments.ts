@@ -9,6 +9,7 @@ import type { SessionActor } from '@/server/auth/session';
 import { errors } from '@/server/errors';
 import type { RecordPaymentInput, RefundPaymentInput } from '@/server/validation/payments';
 import { writeAuditLog } from './audit';
+import { releaseTableIfIdle } from './table-status';
 import { verifyManagerPin } from './manager-approval';
 import { loadOrderView, type OrderView } from './order-view';
 import { enqueueOutboxEvent } from './outbox';
@@ -136,6 +137,9 @@ export async function recordPayment(
         .where(and(eq(orders.id, order.id), eq(orders.tenantId, tenantId), eq(orders.version, order.version)))
         .returning({ id: orders.id });
       if (!updated[0]) throw errors.versionConflict();
+
+      // A settled order ends its table's turn; see releaseTableIfIdle.
+      await releaseTableIfIdle(tx, { tenantId, tableId: order.tableId, now });
 
       await enqueueOutboxEvent(tx, {
         tenantId,

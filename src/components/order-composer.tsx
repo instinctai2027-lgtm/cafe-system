@@ -109,6 +109,12 @@ interface ComposerProps {
   taxRateBp?: number;
   serviceChargeBp?: number;
   tables?: ComposerTable[];
+  /**
+   * Product photos on the cards. The waiter's tablet turns them off: a floor
+   * screen is read at a glance and a photo of a coffee adds nothing a waiter
+   * does not already know, while the customer's QR and kiosk screens keep them.
+   */
+  showImages?: boolean;
   showTablePicker?: boolean;
   serviceTypes?: ('DINE_IN' | 'TAKEAWAY')[];
   submitLabel: string;
@@ -123,6 +129,7 @@ export function OrderComposer({
   taxRateBp = 0,
   serviceChargeBp = 0,
   tables = [],
+  showImages = true,
   showTablePicker = false,
   serviceTypes = ['DINE_IN'],
   submitLabel,
@@ -139,10 +146,16 @@ export function OrderComposer({
   const [banner, setBanner] = useState<{ tone: 'ok' | 'warn' | 'error'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const products = useMemo(
-    () => categories.find((category) => category.id === activeCategory)?.products ?? [],
+  const activeCategoryEntry = useMemo(
+    () => categories.find((category) => category.id === activeCategory) ?? categories[0] ?? null,
     [categories, activeCategory],
   );
+  const products = useMemo(() => activeCategoryEntry?.products ?? [], [activeCategoryEntry]);
+  const activeCategoryName = activeCategoryEntry
+    ? locale === 'ar' && activeCategoryEntry.nameAr
+      ? activeCategoryEntry.nameAr
+      : activeCategoryEntry.name
+    : '';
 
   const subtotalMinor = cart.reduce(
     (sum, line) => sum + line.unitPriceMinor * line.quantity + line.modifiersTotalMinor * line.quantity,
@@ -352,7 +365,7 @@ export function OrderComposer({
                   : 'border-neutral-200 bg-neutral-100 opacity-60'
               }`}
             >
-              {product.imageUrl ? (
+              {showImages && product.imageUrl ? (
                 <Image
                   src={product.imageUrl}
                   alt=""
@@ -362,13 +375,18 @@ export function OrderComposer({
                   className="h-16 w-full rounded-lg object-cover"
                 />
               ) : null}
-              <span className="text-sm font-medium leading-tight">
-                {locale === 'ar' && product.nameAr ? product.nameAr : product.name}
-                {product.nameAr ? (
-                  <span className="block text-xs text-neutral-500">
-                    {locale === 'ar' ? product.name : product.nameAr}
-                  </span>
+              <span className="flex flex-col gap-0.5">
+                {!showImages ? (
+                  <span className="text-[11px] uppercase tracking-wide text-neutral-400">{activeCategoryName}</span>
                 ) : null}
+                <span className={showImages ? 'text-sm font-medium leading-tight' : 'text-[15px] font-semibold leading-tight'}>
+                  {locale === 'ar' && product.nameAr ? product.nameAr : product.name}
+                  {product.nameAr ? (
+                    <span className="block text-xs font-normal text-neutral-500">
+                      {locale === 'ar' ? product.name : product.nameAr}
+                    </span>
+                  ) : null}
+                </span>
               </span>
               <span className="mt-2 flex items-center gap-2 text-sm">
                 {product.is86 ? (

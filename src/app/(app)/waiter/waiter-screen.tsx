@@ -146,6 +146,7 @@ export function WaiterScreen({
         currency={currency}
         taxRateBp={taxRateBp}
         serviceChargeBp={serviceChargeBp}
+        showImages={false}
         tables={fixedTable ? [fixedTable] : takeawayOnly ? [] : tables}
         showTablePicker={!fixedTable && !takeawayOnly}
         serviceTypes={takeawayOnly ? ['TAKEAWAY'] : ['DINE_IN', 'TAKEAWAY']}

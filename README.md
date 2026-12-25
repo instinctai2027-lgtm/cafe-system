@@ -236,6 +236,33 @@ paid service, a persistent worker or extra infrastructure.
   rather than detaching the bill from its table. An order that is fully paid is never cancelled.
   Every path writes `table.freed_manually` to the audit log with the actor, the table, the orders it
   cancelled and the unpaid amounts it named.
+- **Health is measured, not pinged.** `GET /api/health/report?token=…` (or a bearer
+  `HEALTH_TOKEN`) runs five checks, records a sample in `health_samples`, and only then decides
+  whether to notify. The checks and their bands: database round trip, median of three
+  (warn 300 ms, fail 1200 ms); orders that have not moved for four hours (warn 1, fail 5);
+  outbox events due more than ten minutes ago (warn 1, fail 10); the newest audit entry no
+  longer chaining from the one before it (fail); failed requests in the last fifteen minutes
+  (warn 3, fail 15, or a threefold jump over the previous window). The endpoint answers 200
+  with the numbers even when they are bad, because the case it can never report is the one
+  where the app is not answering at all - that is what an external monitor watching this URL
+  is for, and it needs no account inside the app.
+- **Alerts are quiet by design.** One message when the state gets worse, one when it recovers,
+  and a reminder every six hours while it stays bad; never on every poll. A run is treated as
+  a warm-up - recorded, not announced - when nothing has been measured for thirty minutes,
+  which is exactly the first minutes after a cold start, so a quiet morning does not alert on
+  Neon resuming. The message names the measured number and what it means in Arabic, because an
+  alert he cannot act on is worse than none.
+- **Alert channels are configuration, not code.** `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`
+  send through Telegram; `ALERT_SMTP_HOST`, `ALERT_SMTP_PORT`, `ALERT_SMTP_USER`,
+  `ALERT_SMTP_PASS`, `ALERT_EMAIL_TO` send by email. With none set the monitor still records
+  samples and sends nothing. `HEALTH_TOKEN` protects the endpoint; without it the route
+  answers 503 and does nothing.
+- **The admin screens carry the same verdict.** A banner above the content, for `admin:manage`
+  roles only, naming each failing check with its number and its sentence, in Arabic and English.
+  A waiter, cashier or kitchen screen never shows it: they cannot act on it mid-shift.
+- **Error rate comes from real requests.** The API wrapper records every 5xx into
+  `error_events` (path, status, code) and the check counts them; recording a failure can never
+  be the reason a request fails.
 - **Reports** cover sales by day, product mix, payment mix, stock usage (from the inventory
   ledger) and shift history, each with CSV export.
 - **Payment providers**: only the counter adapter exists. `src/server/payments/provider.ts`

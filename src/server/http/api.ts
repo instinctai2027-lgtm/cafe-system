@@ -145,7 +145,31 @@ export function route<T extends unknown[]>(
       if (first instanceof Request) assertSameOrigin(first);
       return await handler(...args);
     } catch (error) {
+      await noteServerFailure(args[0], error);
       return jsonError(error);
     }
   };
+}
+
+/**
+ * Records a 5xx so the health check has a real error rate to measure.
+ *
+ * Best effort by design: if the database is the problem, this cannot record
+ * anything either, and it must never replace the response the caller deserves.
+ */
+async function noteServerFailure(first: unknown, error: unknown): Promise<void> {
+  try {
+    if (!(first instanceof Request)) return;
+    const appError = toAppError(error);
+    if (appError.status < 500) return;
+    const { getDb } = await import('@/db');
+    const { recordErrorEvent } = await import('@/server/services/health');
+    await recordErrorEvent(getDb(), {
+      path: new URL(first.url).pathname,
+      status: appError.status,
+      code: appError.code,
+    });
+  } catch {
+    // Nothing to do: the failure that brought us here is the one that matters.
+  }
 }

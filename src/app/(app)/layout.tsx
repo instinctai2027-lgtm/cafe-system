@@ -5,6 +5,7 @@ import { SignOutButton } from '@/components/sign-out-button';
 import { LanguageToggle } from '@/components/language-toggle';
 import { getLocale } from '@/lib/i18n/server';
 import { translate } from '@/lib/i18n/dictionary';
+import { HealthBanner } from '@/components/health-banner';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,7 +52,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </div>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">{children}</main>
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
+        {hasPermission(actor, 'admin:manage') ? <HealthBanner /> : null}
+        {children}
+      </main>
       <footer className="border-t border-neutral-200 px-4 py-3 text-xs text-neutral-400">
         {permissionCount} {translate(locale, 'common.permissions')} · {translate(locale, 'common.sessionExpires')}{' '}
         {actor.expiresAt.toLocaleTimeString(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', {

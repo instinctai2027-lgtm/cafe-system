@@ -1335,3 +1335,51 @@ export type TableStatusValue = TableStatus;
 export type DiscountCode = typeof discountCodes.$inferSelect;
 export type DiscountCodeMode = (typeof discountCodeModeEnum.enumValues)[number];
 export type DiscountCodeModeValue = DiscountCodeMode;
+
+/**
+ * Health monitoring.
+ *
+ * Three tables, deliberately plain: a sample of what the checks measured, the
+ * API errors that feed the error-rate check, and one row that remembers what the
+ * last alert said so a monitor polling every few minutes cannot send the same
+ * alert over and over.
+ */
+export const healthSamples = pgTable(
+  'health_samples',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    takenAt: timestamp('taken_at', { withTimezone: true }).notNull().defaultNow(),
+    /** Worst status across the checks: ok, warn or fail. */
+    status: text('status').notNull(),
+    checks: jsonb('checks').notNull(),
+    source: text('source').notNull().default('monitor'),
+  },
+  (t) => [index('health_samples_taken_at_idx').on(t.takenAt)],
+);
+
+export const errorEvents = pgTable(
+  'error_events',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
+    path: text('path').notNull(),
+    status: integer('status').notNull(),
+    code: text('code'),
+    tenantId: uuid('tenant_id'),
+  },
+  (t) => [index('error_events_occurred_at_idx').on(t.occurredAt)],
+);
+
+export const alertState = pgTable('alert_state', {
+  /** One row per stream; the health monitor uses 'health'. */
+  id: text('id').primaryKey(),
+  status: text('status').notNull(),
+  /** What the last alert was about, so an unchanged problem is not re-sent. */
+  fingerprint: text('fingerprint'),
+  lastSentAt: timestamp('last_sent_at', { withTimezone: true }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type HealthSample = typeof healthSamples.$inferSelect;
+export type ErrorEvent = typeof errorEvents.$inferSelect;
+export type AlertState = typeof alertState.$inferSelect;

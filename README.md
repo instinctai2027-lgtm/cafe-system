@@ -272,6 +272,15 @@ paid service, a persistent worker or extra infrastructure.
 - **Error rate comes from real requests.** The API wrapper records every 5xx into
   `error_events` (path, status, code) and the check counts them; recording a failure can never
   be the reason a request fails.
+- **A real organisation is created by a script, and the demo is removed by one.** There is no
+  screen for creating an organisation: `npm run tenant:create -- --org-name … --slug … --branch …
+  --admin-email …` creates the organisation, its first branch with real rates and currency, and
+  one admin whose password is generated and printed **once**. `npm run tenant:purge -- --keep
+  <slug> --purge <slug> --confirm <slug>` removes an organisation from a database that may also
+  hold a real one: it refuses without `--keep` naming an organisation that exists, refuses when
+  `--keep` and `--purge` match, prints both organisations' row counts before touching anything,
+  and is a dry run until `--confirm` repeats the slug. `docs/go-live.md` is the ordered sequence.
+  **Not built:** forcing the first admin to change the generated password on first sign-in.
 - **Reports** cover sales by day, product mix, payment mix, stock usage (from the inventory
   ledger) and shift history, each with CSV export.
 - **Payment providers**: only the counter adapter exists. `src/server/payments/provider.ts`

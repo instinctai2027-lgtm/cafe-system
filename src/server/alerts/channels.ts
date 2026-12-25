@@ -1,3 +1,4 @@
+import { translate } from '@/lib/i18n/dictionary';
 import type { HealthCheck, HealthReport } from '@/server/services/health';
 
 /**
@@ -20,6 +21,14 @@ export interface AlertChannel {
   send(message: AlertMessage): Promise<void>;
 }
 
+const CHECK_VALUE_KEY: Record<HealthCheck['key'], 'health.value.database' | 'health.value.stuckOrders' | 'health.value.outbox' | 'health.value.auditChain' | 'health.value.errorRate'> = {
+  database: 'health.value.database',
+  stuckOrders: 'health.value.stuckOrders',
+  outbox: 'health.value.outbox',
+  auditChain: 'health.value.auditChain',
+  errorRate: 'health.value.errorRate',
+};
+
 const CHECK_LABEL_AR: Record<HealthCheck['key'], string> = {
   database: 'قاعدة البيانات',
   stuckOrders: 'أوردرات واقفة',
@@ -28,9 +37,15 @@ const CHECK_LABEL_AR: Record<HealthCheck['key'], string> = {
   errorRate: 'أخطاء الطلبات',
 };
 
+/**
+ * One Arabic line per failing check: what it is, the number it measured, and
+ * whether that is a warning or something to act on now. The English detail the
+ * check carries stays in the API response for whoever reads the logs.
+ */
 function describeCheck(check: HealthCheck): string {
-  const value = check.unit === 'ms' ? `${check.value} مللي ثانية` : `${check.value}`;
-  return `• ${CHECK_LABEL_AR[check.key]}: ${value} — ${check.detail}`;
+  const value = translate('ar', CHECK_VALUE_KEY[check.key], { value: String(check.value ?? '—') });
+  const note = translate('ar', check.status === 'fail' ? 'health.note.fail' : 'health.note.warn');
+  return `• ${CHECK_LABEL_AR[check.key]}: ${value} — ${note}`;
 }
 
 /** One message, Arabic first, with the numbers that made it fire. */

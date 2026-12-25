@@ -246,6 +246,15 @@ paid service, a persistent worker or extra infrastructure.
   with the numbers even when they are bad, because the case it can never report is the one
   where the app is not answering at all - that is what an external monitor watching this URL
   is for, and it needs no account inside the app.
+- **The outbox has no consumer in this build.** `outbox_events` is a webhook queue: every order,
+  payment, kitchen move, stock warning and shift close writes an event, and `dispatchOutbox` fans
+  events out to rows in `webhook_endpoints`. There is no way to register an endpoint from the app
+  (no screen, no API, no variable), and nothing else - no email, no message, no integration -
+  reads these events. So nothing is delivered by the outbox today, and the health check says
+  "nothing to deliver" rather than reporting a backlog it would otherwise report forever. The
+  moment an endpoint exists, the drain needs something to call
+  `POST /api/internal/outbox/drain` on a schedule with `INTERNAL_JOB_SECRET`; until then the drain
+  has nothing to do and `DELIVERED` on an event does not mean somebody was told.
 - **Alerts are quiet by design.** One message when the state gets worse, one when it recovers,
   and a reminder every six hours while it stays bad; never on every poll. A run is treated as
   a warm-up - recorded, not announced - when nothing has been measured for thirty minutes,

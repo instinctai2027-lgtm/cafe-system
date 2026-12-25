@@ -24,6 +24,15 @@ const CHECK_KEY_AR: Record<HealthCheck['key'], 'health.check.database' | 'health
   errorRate: 'health.check.errorRate',
 };
 
+
+const CHECK_VALUE_KEY: Record<HealthCheck['key'], 'health.value.database' | 'health.value.stuckOrders' | 'health.value.outbox' | 'health.value.auditChain' | 'health.value.errorRate'> = {
+  database: 'health.value.database',
+  stuckOrders: 'health.value.stuckOrders',
+  outbox: 'health.value.outbox',
+  auditChain: 'health.value.auditChain',
+  errorRate: 'health.value.errorRate',
+};
+
 export async function HealthBanner() {
   const db = getDb();
   const locale = await getLocale();
@@ -52,10 +61,10 @@ export async function HealthBanner() {
         {checks.map((check) => (
           <li key={check.key} className="flex flex-wrap items-baseline gap-x-2">
             <span className="font-medium">{translate(locale, CHECK_KEY_AR[check.key])}</span>
-            <bdi className="tabular-nums">
-              {check.value === null ? '—' : check.unit === 'ms' ? `${check.value} ms` : check.value}
-            </bdi>
-            <span className="opacity-80">{check.detail}</span>
+            <span className="tabular-nums">
+              {translate(locale, CHECK_VALUE_KEY[check.key], { value: String(check.value ?? '—') })}
+            </span>
+            <span className="opacity-80">{translate(locale, check.status === 'fail' ? 'health.note.fail' : 'health.note.warn')}</span>
           </li>
         ))}
       </ul>

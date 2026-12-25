@@ -224,6 +224,14 @@ export const en = {
   'health.check.outbox': 'Outbox',
   'health.check.auditChain': 'Audit chain',
   'health.check.errorRate': 'Request errors',
+  'health.value.database': '{value} ms',
+  'health.value.stuckOrders': '{value} order(s)',
+  'health.value.outbox': '{value} event(s)',
+  'health.value.auditChain': 'chain broken',
+  'health.value.errorRate': '{value} failed request(s)',
+  'health.note.warn': 'outside the normal range, still working',
+  'health.note.fail': 'needs attention now',
+
 
   'waiter.needsReview': '{count} not sent · dismiss',
   'waiter.reviewHint':
@@ -552,6 +560,14 @@ export const ar: Record<MessageKey, string> = {
   'health.check.outbox': 'طابور الإرسال',
   'health.check.auditChain': 'سلسلة التدقيق',
   'health.check.errorRate': 'أخطاء الطلبات',
+  'health.value.database': '{value} مللي ثانية',
+  'health.value.stuckOrders': '{value} أوردر',
+  'health.value.outbox': '{value} حدث',
+  'health.value.auditChain': 'السلسلة مقطوعة',
+  'health.value.errorRate': '{value} طلب فاشل',
+  'health.note.warn': 'بره المعدل الطبيعي، لسه شغال',
+  'health.note.fail': 'محتاج تدخل دلوقتي',
+
 
   'waiter.needsReview': '{count} مابعتهوش · شيله',
   'waiter.reviewHint': 'السيرفر رفض الأوردرات دي، فمعملتش في المطبخ. هتفضل محفوظة على التابلت لحد ما تشيلها.',

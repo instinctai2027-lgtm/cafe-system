@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '@/db';
-import { alertState, auditLogs, errorEvents, healthSamples, orders, outboxEvents } from '@/db/schema';
+import { alertState, auditLogs, errorEvents, healthSamples, orders, outboxEvents, webhookEndpoints } from '@/db/schema';
 
 /**
  * Health checks.
@@ -99,8 +99,33 @@ async function checkStuckOrders(db: Db): Promise<HealthCheck> {
   };
 }
 
-/** Outbox events that are due and still not delivered: the queue is not draining. */
+/**
+ * Outbox events that are due, addressed to somebody, and still not delivered.
+ *
+ * The outbox is the webhook queue: an event with no subscribed endpoint is
+ * complete the moment it is written, so a backlog only means something when
+ * there is somewhere for it to go. This build has no consumer at all (there is
+ * no way to register an endpoint from the app), so the honest answer here is
+ * "nothing to deliver", said out loud, rather than a permanent failure the
+ * owner would learn to ignore.
+ */
 async function checkOutbox(db: Db): Promise<HealthCheck> {
+  const endpointRows = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(webhookEndpoints)
+    .where(eq(webhookEndpoints.isActive, true));
+  const endpoints = endpointRows[0]?.count ?? 0;
+
+  if (endpoints === 0) {
+    return {
+      key: 'outbox',
+      status: 'ok',
+      value: 0,
+      unit: 'count',
+      detail: 'No webhook endpoint is configured, so there is nothing to deliver and nothing is waiting.',
+    };
+  }
+
   const rows = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(outboxEvents)
@@ -108,6 +133,7 @@ async function checkOutbox(db: Db): Promise<HealthCheck> {
       and(
         eq(outboxEvents.status, 'PENDING'),
         sql`${outboxEvents.nextAttemptAt} < now() - interval '10 minutes'`,
+        sql`exists (select 1 from webhook_endpoints w where w.tenant_id = ${outboxEvents.tenantId} and w.is_active = true)`,
       ),
     );
   const count = rows[0]?.count ?? 0;
@@ -119,8 +145,8 @@ async function checkOutbox(db: Db): Promise<HealthCheck> {
     unit: 'count',
     detail:
       status === 'ok'
-        ? 'Every queued event was delivered within ten minutes of becoming due.'
-        : `${count} queued event(s) have been due for over ten minutes; the outbox is not draining.`,
+        ? `Every event addressed to the ${endpoints} active endpoint(s) was delivered within ten minutes of becoming due.`
+        : `${count} event(s) addressed to ${endpoints} active endpoint(s) have been due for over ten minutes; the outbox is not draining.`,
   };
 }
 

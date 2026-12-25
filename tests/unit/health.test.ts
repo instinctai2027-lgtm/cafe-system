@@ -34,7 +34,7 @@ describe('alert message', () => {
     const message = formatAlert(report, 'worse');
     expect(message.text).toContain('640 مللي ثانية');
     expect(message.text).toContain('قاعدة البيانات');
-    expect(message.text).toContain('Database round trip is slow.');
+    expect(message.text).toContain('بره المعدل الطبيعي، لسه شغال');
     // Only the check that is actually off appears.
     expect(message.text).not.toContain('أوردرات واقفة');
   });

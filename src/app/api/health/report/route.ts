@@ -48,8 +48,12 @@ async function handle(request: Request): Promise<Response> {
     }
   }
   // The decision time is what is remembered, not the delivery result: a channel
-  // that is misconfigured must not turn into an alert every five minutes.
-  await rememberAlert(db, report, decision.notify && !decision.warmingUp);
+  // that is misconfigured must not turn into an alert every five minutes. A
+  // warm-up run records nothing here, so the next poll still sees the change and
+  // announces it instead of treating it as already announced.
+  if (!decision.warmingUp) {
+    await rememberAlert(db, report, decision.notify);
+  }
 
   return jsonOk({
     status: report.status,

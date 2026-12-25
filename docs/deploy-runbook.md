@@ -69,11 +69,13 @@ Also proven on a throwaway database: `npm run db:migrate` then `npm run db:seed`
    | `DATABASE_URL` | Production, Preview | Neon pooled connection string |
    | `SESSION_SECRET` | Production, Preview | 32+ random bytes, base64 (`openssl rand -base64 48`) |
    | `INTERNAL_JOB_SECRET` | Production, Preview | shared secret for the internal job endpoints |
-   | `APP_BASE_URL` | Production, Preview | absolute origin, used for QR links and webhook callbacks |
    | `WEBHOOK_TIMEOUT_MS` | Production, Preview | `5000` is the default |
    | `WEBHOOK_MAX_ATTEMPTS` | Production, Preview | `8` is the default |
    | `MENU_IMAGE_HOSTS` | Production, Preview | optional, comma-separated image hostnames |
    | `DATABASE_DRIVER` | Production, Preview | optional; `neon` forces the serverless driver, empty auto-detects |
+
+   QR and kiosk links are built from the request's own origin at runtime, so no env var carries
+   the base URL: the same build serves a preview URL and the live domain correctly.
 
    `MENU_IMAGE_HOSTS` is read when `next.config.ts` is evaluated, which is build time, so it
    has to be present before the first build, not added afterwards. The same variable drives

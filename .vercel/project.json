@@ -1,0 +1,16 @@
+{
+  "projectId": "prj_ibs2QT4M659v4egeWZNtET4wcAry",
+  "orgId": "team_3uTuCfoLo2OwoQNetURIUP1t",
+  "projectName": "cafe-system",
+  "settings": {
+    "createdAt": 1798203791079,
+    "framework": "nextjs",
+    "devCommand": null,
+    "installCommand": null,
+    "buildCommand": null,
+    "outputDirectory": null,
+    "rootDirectory": null,
+    "directoryListing": false,
+    "nodeVersion": "26.x"
+  }
+}

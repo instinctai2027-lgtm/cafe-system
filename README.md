@@ -198,7 +198,7 @@ The exact step-by-step, including the repository name and the env vars by name, 
 
 1. Create a Neon project and copy the **pooled** connection string.
 2. Create a Vercel project from this repository; set `DATABASE_URL`, `SESSION_SECRET`,
-   `INTERNAL_JOB_SECRET`, `APP_BASE_URL`, `WEBHOOK_TIMEOUT_MS`, `WEBHOOK_MAX_ATTEMPTS`, and
+   `INTERNAL_JOB_SECRET`, `WEBHOOK_TIMEOUT_MS`, `WEBHOOK_MAX_ATTEMPTS`, and
    optionally `MENU_IMAGE_HOSTS` (comma-separated hostnames for product images).
 3. Run `npm run db:migrate` once against the Neon database (from a machine, with
    `DATABASE_URL` set). Do **not** run the seed against production unless you intend to.

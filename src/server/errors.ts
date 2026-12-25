@@ -143,8 +143,8 @@ export const errors = {
   orderNotPayable: (message: string) => new AppError('ORDER_NOT_PAYABLE', message),
   paymentExceedsBalance: (message: string, details?: ErrorDetail[]) =>
     new AppError('PAYMENT_EXCEEDS_BALANCE', message, { details }),
-  managerApprovalRequired: (message = 'A manager PIN is required for this action.') =>
-    new AppError('MANAGER_APPROVAL_REQUIRED', message),
+  managerApprovalRequired: (message = 'A manager PIN is required for this action.', details?: ErrorDetail[]) =>
+    new AppError('MANAGER_APPROVAL_REQUIRED', message, { details }),
   invalidCredentials: (message = 'Email or password is incorrect.') =>
     new AppError('INVALID_CREDENTIALS', message),
   tenantForbidden: (message = 'This resource belongs to another organization.') =>

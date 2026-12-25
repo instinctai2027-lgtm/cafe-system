@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { FreeTableButton } from '@/components/free-table-button';
 import { requirePagePermission } from '@/server/auth/page';
 import { getDb } from '@/db';
 import { listBranchesForActor } from '@/server/services/branches';
@@ -76,16 +77,21 @@ export default async function WaiterFloorPage({
                     <span className="text-lg font-semibold">
                       <bdi>{table.tableNumber}</bdi>
                     </span>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ${
-                        STATUS_TONE[table.status] ?? 'bg-neutral-100 text-neutral-600 ring-neutral-200'
-                      }`}
-                    >
-                      {table.status === 'AVAILABLE'
-                        ? t('waiter.tableFree')
-                        : table.status === 'OCCUPIED'
-                          ? t('waiter.tableBusy')
-                          : table.status}
+                    <span className="flex items-center gap-1.5">
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ${
+                          STATUS_TONE[table.status] ?? 'bg-neutral-100 text-neutral-600 ring-neutral-200'
+                        }`}
+                      >
+                        {table.status === 'AVAILABLE'
+                          ? t('waiter.tableFree')
+                          : table.status === 'OCCUPIED'
+                            ? t('waiter.tableBusy')
+                            : table.status}
+                      </span>
+                      {table.status !== 'AVAILABLE' ? (
+                        <FreeTableButton tableId={table.id} tableNumber={table.tableNumber} currency={branch.currency} />
+                      ) : null}
                     </span>
                   </div>
                   <span className="text-xs text-neutral-500">

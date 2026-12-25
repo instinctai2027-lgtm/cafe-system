@@ -227,6 +227,15 @@ paid service, a persistent worker or extra infrastructure.
 - **Discounts** work at order level and at line level ("الشاي على حسابنا"), percent or fixed
   amount, manager PIN above 10 percent of the line or the order, audited either way. A refund
   does not re-open a discount.
+- **A stuck table can be freed by hand.** The floor screen has a «فضّي» action on any table that is
+  not free, because a table whose order ended somewhere the system did not see would otherwise stay
+  busy until someone settled a bill that no longer exists. It is a manual override of a state the
+  system maintains, so it is narrow: with nothing open on the table it just frees it; with an order
+  that still owes money it refuses until a manager PIN arrives, and then cancels that order through
+  the normal state machine (the payment already recorded stays recorded, the rest stays unpaid)
+  rather than detaching the bill from its table. An order that is fully paid is never cancelled.
+  Every path writes `table.freed_manually` to the audit log with the actor, the table, the orders it
+  cancelled and the unpaid amounts it named.
 - **Reports** cover sales by day, product mix, payment mix, stock usage (from the inventory
   ledger) and shift history, each with CSV export.
 - **Payment providers**: only the counter adapter exists. `src/server/payments/provider.ts`

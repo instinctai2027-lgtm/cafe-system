@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import type { Database } from '@/db';
 import { withTransaction } from '@/db';
-import { orderDiscounts, orders, payments } from '@/db/schema';
+import { discountCodeRedemptions, discountCodes, orderDiscounts, orders, payments } from '@/db/schema';
 import { assertBranchAccess, assertCan, resolveTenantScope } from '@/server/auth/actor';
 import type { SessionActor } from '@/server/auth/session';
 import { errors } from '@/server/errors';
@@ -26,11 +26,17 @@ const DISCOUNTABLE_STATUSES = ['SUBMITTED', 'IN_PREP', 'READY', 'SERVED'] as con
 export interface ApplyDiscountInput {
   readonly actor: SessionActor;
   readonly orderId: string;
-  readonly kind: 'PERCENT' | 'AMOUNT';
+  readonly kind?: 'PERCENT' | 'AMOUNT';
   /** Basis points for PERCENT (1000 = 10%), minor units for AMOUNT. */
-  readonly value: number;
-  readonly reason: string;
+  readonly value?: number;
+  readonly reason?: string;
   readonly managerPin?: string;
+  /**
+   * A manager-issued discount code. When present the code decides the value,
+   * so the client cannot choose it and no PIN is asked for: the manager already
+   * authorised this exact discount when they created the code.
+   */
+  readonly code?: string;
   readonly meta?: { ip?: string | null; userAgent?: string | null };
 }
 
@@ -45,14 +51,16 @@ function basisPointsOf(subtotalMinor: number, amountMinor: number): number {
 }
 
 export async function applyOrderDiscount(db: Database, input: ApplyDiscountInput): Promise<OrderView> {
-  if (!Number.isInteger(input.value) || input.value <= 0) {
-    throw errors.validation('Enter a discount greater than zero.');
-  }
-  if (input.kind === 'PERCENT' && input.value > 10_000) {
-    throw errors.validation('A discount cannot be more than 100 percent.');
-  }
-  if (input.reason.trim().length < 3) {
-    throw errors.validation('Give a reason for the discount.');
+  if (!input.code) {
+    if (!Number.isInteger(input.value) || (input.value ?? 0) <= 0) {
+      throw errors.validation('Enter a discount greater than zero.');
+    }
+    if (input.kind === 'PERCENT' && (input.value ?? 0) > 10_000) {
+      throw errors.validation('A discount cannot be more than 100 percent.');
+    }
+    if ((input.reason ?? '').trim().length < 3) {
+      throw errors.validation('Give a reason for the discount.');
+    }
   }
 
   return withTransaction(db, async (tx) => {
@@ -76,15 +84,50 @@ export async function applyOrderDiscount(db: Database, input: ApplyDiscountInput
       .filter((row) => row.status === 'COMPLETED')
       .reduce((sum, row) => sum + row.amountMinor, 0);
 
-    const appliedMinor = appliedAmount(order.subtotalMinor, input.kind, input.value);
+    // A code carries its own value, so the branch on how the discount is
+    // authorised happens here: either a manager-issued code (no PIN, the value
+    // is fixed) or a cashier-chosen value above the threshold (manager PIN).
+    let kind: 'PERCENT' | 'AMOUNT' = input.kind ?? 'PERCENT';
+    let value = input.value ?? 0;
+    let reason = (input.reason ?? '').trim();
+    let codeRow: typeof discountCodes.$inferSelect | null = null;
+    let approvedByUserId: string | null = null;
+
+    if (input.code) {
+      const normalized = input.code.trim().toUpperCase();
+      const locked = await tx
+        .select()
+        .from(discountCodes)
+        .where(and(eq(discountCodes.tenantId, tenantId), eq(discountCodes.code, normalized)))
+        .for('update')
+        .limit(1);
+      const code = locked[0];
+      if (!code) throw errors.validation('That code does not exist.');
+      if (code.revokedAt) throw errors.validation('That code has been cancelled.');
+      if (code.expiresAt && code.expiresAt.getTime() <= Date.now()) {
+        throw errors.validation('That code has expired.');
+      }
+      if (code.branchId && code.branchId !== order.branchId) {
+        throw errors.validation('That code belongs to another branch.');
+      }
+      if (code.maxUses !== null && code.usedCount >= code.maxUses) {
+        throw errors.validation('That code has already been used.');
+      }
+      kind = code.kind;
+      value = code.kind === 'PERCENT' ? (code.percentBp ?? 0) : (code.amountMinor ?? 0);
+      reason = code.reason;
+      codeRow = code;
+      approvedByUserId = code.createdByUserId ?? null;
+    }
+
+    const appliedMinor = appliedAmount(order.subtotalMinor, kind, value);
     if (appliedMinor <= 0) throw errors.validation('That discount rounds to nothing.');
     if (appliedMinor > order.subtotalMinor) {
       throw errors.validation('A discount cannot be larger than the subtotal.');
     }
 
     const shareBp = basisPointsOf(order.subtotalMinor, appliedMinor);
-    let approvedByUserId: string | null = null;
-    if (shareBp > MANAGER_APPROVAL_THRESHOLD_BP) {
+    if (!codeRow && shareBp > MANAGER_APPROVAL_THRESHOLD_BP) {
       if (!input.managerPin) {
         throw errors.managerApprovalRequired(
           'A discount this large needs a manager PIN.',
@@ -118,11 +161,11 @@ export async function applyOrderDiscount(db: Database, input: ApplyDiscountInput
       tenantId,
       branchId: order.branchId,
       orderId: order.id,
-      kind: input.kind,
-      percentBp: input.kind === 'PERCENT' ? input.value : null,
-      requestedMinor: input.value,
+      kind,
+      percentBp: kind === 'PERCENT' ? value : null,
+      requestedMinor: value,
       appliedMinor,
-      reason: input.reason.trim(),
+      reason,
       actorUserId: input.actor.userId,
       approvedByUserId,
     };
@@ -142,11 +185,39 @@ export async function applyOrderDiscount(db: Database, input: ApplyDiscountInput
       entityType: 'order',
       entityId: order.id,
       before: { discountMinor: order.discountMinor, totalMinor: order.totalMinor },
-      after: { discountMinor: appliedMinor, totalMinor, kind: input.kind, value: input.value },
-      metadata: { reason: input.reason.trim(), approvedByUserId },
+      after: { discountMinor: appliedMinor, totalMinor, kind, value },
+      metadata: { reason, approvedByUserId, discountCode: codeRow ? codeRow.code : null },
       ip: input.meta?.ip ?? null,
       userAgent: input.meta?.userAgent ?? null,
     });
+
+    if (codeRow) {
+      await tx.insert(discountCodeRedemptions).values({
+        tenantId,
+        codeId: codeRow.id,
+        orderId: order.id,
+        appliedMinor,
+        redeemedByUserId: input.actor.userId,
+      });
+      await tx
+        .update(discountCodes)
+        .set({ usedCount: codeRow.usedCount + 1 })
+        .where(eq(discountCodes.id, codeRow.id));
+      await writeAuditLog(tx, {
+        tenantId,
+        branchId: order.branchId,
+        actorUserId: input.actor.userId,
+        actorRole: input.actor.roles.map((role) => role.code).join(','),
+        action: 'order.discount_code_redeemed',
+        entityType: 'order',
+        entityId: order.id,
+        before: { discountMinor: order.discountMinor },
+        after: { discountMinor: appliedMinor, code: codeRow.code, mode: codeRow.mode },
+        metadata: { codeId: codeRow.id },
+        ip: input.meta?.ip ?? null,
+        userAgent: input.meta?.userAgent ?? null,
+      });
+    }
 
     const view = await loadOrderView(tx, tenantId, order.id);
     if (!view) throw errors.notFound('Order not found.');

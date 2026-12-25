@@ -52,7 +52,11 @@ export function CashierScreen({
   const [discountValue, setDiscountValue] = useState('');
   const [discountReason, setDiscountReason] = useState('');
   const [discountPin, setDiscountPin] = useState('');
+  const [discountCode, setDiscountCode] = useState('');
+  const [codePreview, setCodePreview] = useState<{ label: string; appliesMinor: number | null; remainingUses: number | null } | null>(null);
+  const [codeError, setCodeError] = useState<string | null>(null);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const [splitOpen, setSplitOpen] = useState(false);
 
   const selected = useMemo(() => orders.find((order) => order.id === selectedId) ?? null, [orders, selectedId]);
   const remainingMinor = selected ? selected.totalMinor - selected.paidMinor : 0;
@@ -99,9 +103,33 @@ export function CashierScreen({
     setAmount(remainingMinor > 0 ? (remainingMinor / 100).toFixed(2) : '');
   }, [remainingMinor, selectedId]);
 
+  async function checkCode() {
+    const typed = discountCode.trim();
+    if (!typed || !selected) {
+      setCodePreview(null);
+      setCodeError(null);
+      return;
+    }
+    try {
+      const data = await apiFetch<{
+        preview: { label: string; appliesMinor: number | null; remainingUses: number | null };
+      }>('/api/discount-codes/lookup', {
+        method: 'POST',
+        body: JSON.stringify({ code: typed, orderId: selected.id }),
+      });
+      setCodePreview(data.preview);
+      setCodeError(null);
+    } catch (caught) {
+      setCodePreview(null);
+      setCodeError(caught instanceof ApiError ? caught.message : t('cashier.codeInvalid'));
+    }
+  }
+
   async function takePayment() {
     if (!selected) return;
-    const minor = Math.round(Number.parseFloat(amount) * 100);
+    // The total is the order's, not a number the cashier types. A split payment
+    // is the only way to record less than the full amount.
+    const minor = splitOpen ? Math.round(Number.parseFloat(amount) * 100) : remainingMinor;
     if (!Number.isFinite(minor) || minor <= 0) {
       setError(t('cashier.enterAmount'));
       return;
@@ -142,11 +170,18 @@ export function CashierScreen({
           body: JSON.stringify(discountPin ? { managerPin: discountPin } : {}),
         });
         setMessage(t('cashier.discountRemoved'));
+      } else if (discountCode.trim()) {
+        // A code is the manager's decision, so it carries the value and the
+        // reason and needs no PIN: one authorisation per discount, never two.
+        await apiFetch(`/api/orders/${selected.id}/discount`, {
+          method: 'POST',
+          body: JSON.stringify({ code: discountCode.trim() }),
+        });
+        setMessage(t('cashier.codeApplied', { code: discountCode.trim().toUpperCase() }));
+        setDiscountCode('');
+        setCodePreview(null);
       } else {
-        const value =
-          discountKind === 'PERCENT'
-            ? Math.round(Number.parseFloat(discountValue) * 100)
-            : Math.round(Number.parseFloat(discountValue) * 100);
+        const value = Math.round(Number.parseFloat(discountValue) * 100);
         if (!Number.isFinite(value) || value <= 0) {
           setError(t('cashier.enterDiscount'));
           setBusy(false);
@@ -441,6 +476,26 @@ export function CashierScreen({
                 </div>
                 <div className="mt-1 flex gap-1">
                   <input
+                    value={discountCode}
+                    onChange={(event) => {
+                      setDiscountCode(event.target.value.toUpperCase());
+                      setCodePreview(null);
+                      setCodeError(null);
+                    }}
+                    onBlur={() => void checkCode()}
+                    placeholder={t('cashier.codePlaceholder')}
+                    className="min-w-0 flex-1 rounded-md border border-dashed border-neutral-400 px-2 py-1 text-xs uppercase"
+                  />
+                </div>
+                {codePreview ? (
+                  <p className="mt-1 rounded bg-emerald-50 px-2 py-1 text-[11px] text-emerald-800">
+                    {t('cashier.codeGives', { label: codePreview.label })}
+                    {codePreview.remainingUses !== null ? ` · ${t('cashier.codeUsesLeft', { count: codePreview.remainingUses })}` : ''}
+                  </p>
+                ) : null}
+                {codeError ? <p className="mt-1 text-[11px] text-red-600">{codeError}</p> : null}
+                <div className="mt-1 flex gap-1">
+                  <input
                     value={discountValue}
                     onChange={(event) => setDiscountValue(event.target.value)}
                     inputMode="decimal"
@@ -459,8 +514,9 @@ export function CashierScreen({
                     value={discountPin}
                     onChange={(event) => setDiscountPin(event.target.value.replace(/\D/g, ''))}
                     inputMode="numeric"
+                    disabled={Boolean(discountCode.trim())}
                     placeholder={t('cashier.managerPin')}
-                    className="w-24 rounded-md border border-neutral-300 px-2 py-1 text-xs"
+                    className="w-24 rounded-md border border-neutral-300 px-2 py-1 text-xs disabled:bg-neutral-100 disabled:text-neutral-400"
                   />
                   <button
                     type="button"
@@ -516,13 +572,28 @@ export function CashierScreen({
                 ))}
               </div>
 
-              <input
-                value={amount}
-                onChange={(event) => setAmount(event.target.value)}
-                inputMode="decimal"
-                className="rounded-lg border border-neutral-300 px-3 py-2 text-base"
-                placeholder="Amount"
-              />
+              <div className="flex items-center justify-between rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2">
+                <span className="text-xs text-neutral-500">{t('cashier.amountDue')}</span>
+                <span className="text-base font-semibold text-neutral-900">
+                  <bdi>{formatMoney(remainingMinor, currency)}</bdi>
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSplitOpen((open) => !open)}
+                className="text-start text-xs text-neutral-600 underline"
+              >
+                {splitOpen ? t('cashier.payFull') : t('cashier.splitPayment')}
+              </button>
+              {splitOpen ? (
+                <input
+                  value={amount}
+                  onChange={(event) => setAmount(event.target.value)}
+                  inputMode="decimal"
+                  className="rounded-lg border border-neutral-300 px-3 py-2 text-base"
+                  placeholder={t('cashier.partAmount')}
+                />
+              ) : null}
 
               <button
                 type="button"

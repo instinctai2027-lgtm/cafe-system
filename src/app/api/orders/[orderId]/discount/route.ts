@@ -9,12 +9,17 @@ export const dynamic = 'force-dynamic';
 
 const applySchema = z
   .object({
-    kind: z.enum(['PERCENT', 'AMOUNT']),
-    value: z.number().int().positive(),
-    reason: z.string().min(3).max(200),
+    kind: z.enum(['PERCENT', 'AMOUNT']).optional(),
+    value: z.number().int().positive().optional(),
+    reason: z.string().min(3).max(200).optional(),
     managerPin: z.string().regex(/^\d{4,6}$/).optional(),
+    /** A manager-issued code; when present it decides the value. */
+    code: z.string().min(3).max(32).optional(),
   })
-  .strict();
+  .strict()
+  .refine((value) => Boolean(value.code) || (value.kind && value.value && value.reason), {
+    message: 'Send either a code, or a kind, value and reason.',
+  });
 
 const removeSchema = z.object({ managerPin: z.string().regex(/^\d{4,6}$/).optional() }).strict();
 

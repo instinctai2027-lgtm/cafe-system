@@ -233,6 +233,18 @@ paid service, a persistent worker or extra infrastructure.
   defines the interface and a registry, and `GET /api/payments/providers` lists what the
   build can settle. Adding an online provider is code plus a business decision; nothing
   outside the counter path is wired to it yet.
+- **Discount codes** are the manager's way to hand a cashier a discount without standing
+  at the counter: a code carries the value and the reason, and the cashier types it into
+  the discount field, which then shows what it gives before anything is applied. A
+  ONE_TIME code is spent by exactly one order (the row is locked and the counter checked
+  in the same transaction); a STANDING code is a campaign such as BLCKFRIDY10 and works
+  until it is revoked or expires. There is exactly one authorisation per discount: a code
+  needs no PIN, because the manager already chose the value, and a PIN path is unchanged
+  for discounts a cashier types in themselves. Codes are created and revoked on
+  `/admin/discount-codes`, which needs `admin:manage`; a cashier cannot create or list them.
+- **The cashier cannot change the total.** The amount above the pay button is the order's
+  own amount due, read-only; recording less than that is the explicit split-payment step,
+  and the server still computes every total from the order's own subtotal.
 - **Receipts** print the order-level discount and any per-item discount on its own line under
   the item, so a struck-down line is explained on the paper, not just on screen. The same
   lines go to the ESC/POS path.

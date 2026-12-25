@@ -100,6 +100,9 @@ export const paymentMethodEnum = pgEnum('payment_method', ['CASH', 'CARD', 'WALL
 
 export const discountKindEnum = pgEnum('discount_kind', ['PERCENT', 'AMOUNT']);
 
+/** A code is either spent by one order, or lives until the manager revokes it. */
+export const discountCodeModeEnum = pgEnum('discount_code_mode', ['ONE_TIME', 'STANDING']);
+
 export const paymentStatusEnum = pgEnum('payment_status', [
   'PENDING',
   'COMPLETED',
@@ -900,6 +903,95 @@ export const orderDiscounts = pgTable(
   ],
 );
 
+/**
+ * Discount codes.
+ *
+ * A code carries the discount the manager decided on, so a cashier can hand it
+ * out without deciding anything. ONE_TIME codes are spent by exactly one order;
+ * STANDING codes (the campaign kind, like BLCKFRIDY10) live until revoked or
+ * until they expire. The value lives here and is copied onto the order at
+ * redemption, so editing or revoking a code never rewrites a past discount.
+ */
+export const discountCodes = pgTable(
+  'discount_codes',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'restrict' }),
+    /** NULL means the code works at every branch of the organisation. */
+    branchId: uuid('branch_id'),
+    code: varchar('code', { length: 32 }).notNull(),
+    mode: discountCodeModeEnum('mode').notNull(),
+    kind: discountKindEnum('kind').notNull(),
+    /** Set for PERCENT codes: 1 basis point = 0.01 percent. */
+    percentBp: integer('percent_bp'),
+    /** Set for AMOUNT codes, in minor units. */
+    amountMinor: integer('amount_minor'),
+    /** What the cashier is shown, e.g. "10% off". */
+    label: text('label').notNull(),
+    /** Why the discount exists; copied into the audit trail and the order. */
+    reason: text('reason').notNull(),
+    /** NULL means unlimited uses (STANDING only). */
+    maxUses: integer('max_uses'),
+    usedCount: integer('used_count').notNull().default(0),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    createdByUserId: uuid('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('discount_codes_tenant_id_uq').on(t.tenantId, t.id),
+    uniqueIndex('discount_codes_tenant_code_uq').on(t.tenantId, t.code),
+    index('discount_codes_tenant_branch_idx').on(t.tenantId, t.branchId, t.createdAt),
+    foreignKey({
+      name: 'discount_codes_org_fk',
+      columns: [t.tenantId],
+      foreignColumns: [organizations.id],
+    }).onDelete('restrict'),
+    check('discount_codes_code_shape', sql`${t.code} = upper(${t.code}) AND length(${t.code}) >= 3`),
+    check('discount_codes_used_non_negative', sql`${t.usedCount} >= 0`),
+    check(
+      'discount_codes_value_shape',
+      sql`(${t.kind} = 'PERCENT' AND ${t.percentBp} IS NOT NULL AND ${t.percentBp} > 0 AND ${t.percentBp} <= 10000 AND ${t.amountMinor} IS NULL) OR (${t.kind} = 'AMOUNT' AND ${t.amountMinor} IS NOT NULL AND ${t.amountMinor} > 0 AND ${t.percentBp} IS NULL)`,
+    ),
+    check(
+      'discount_codes_uses_shape',
+      sql`(${t.mode} = 'ONE_TIME' AND ${t.maxUses} = 1) OR (${t.mode} = 'STANDING')`,
+    ),
+  ],
+);
+
+/**
+ * One row per redemption. It is what makes a ONE_TIME code truly single-use:
+ * the code row is locked and its counter checked inside the same transaction
+ * that applies the discount to the order.
+ */
+export const discountCodeRedemptions = pgTable(
+  'discount_code_redemptions',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    tenantId: uuid('tenant_id').notNull(),
+    codeId: uuid('code_id')
+      .notNull()
+      .references(() => discountCodes.id, { onDelete: 'restrict' }),
+    orderId: uuid('order_id').notNull(),
+    appliedMinor: integer('applied_minor').notNull(),
+    redeemedByUserId: uuid('redeemed_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('discount_code_redemptions_order_uq').on(t.tenantId, t.orderId),
+    index('discount_code_redemptions_code_idx').on(t.tenantId, t.codeId),
+    foreignKey({
+      name: 'discount_code_redemptions_order_fk',
+      columns: [t.tenantId, t.orderId],
+      foreignColumns: [orders.tenantId, orders.id],
+    }).onDelete('cascade'),
+    check('discount_code_redemptions_applied_non_negative', sql`${t.appliedMinor} >= 0`),
+  ],
+);
+
 export const payments = pgTable(
   'payments',
   {
@@ -1240,3 +1332,6 @@ export type UnitOfMeasureValue = UnitOfMeasure;
 export type OutboxStatusValue = OutboxStatus;
 export type DeliveryStatusValue = DeliveryStatus;
 export type TableStatusValue = TableStatus;
+export type DiscountCode = typeof discountCodes.$inferSelect;
+export type DiscountCodeMode = (typeof discountCodeModeEnum.enumValues)[number];
+export type DiscountCodeModeValue = DiscountCodeMode;

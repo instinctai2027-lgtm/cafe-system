@@ -12,9 +12,23 @@ interface WaiterScreenProps {
   currency: string;
   categories: ComposerCategory[];
   tables: ComposerTable[];
+  /**
+   * When the screen was opened from a table card, that table is fixed: the
+   * composer hides its picker and the order goes to this table only.
+   */
+  fixedTable?: ComposerTable | null;
+  takeawayOnly?: boolean;
 }
 
-export function WaiterScreen({ branches, branchId, currency, categories, tables }: WaiterScreenProps) {
+export function WaiterScreen({
+  branches,
+  branchId,
+  currency,
+  categories,
+  tables,
+  fixedTable = null,
+  takeawayOnly = false,
+}: WaiterScreenProps) {
   const router = useRouter();
   const outbox = useOutbox();
   const { t } = useI18n();
@@ -29,6 +43,7 @@ export function WaiterScreen({ branches, branchId, currency, categories, tables 
 
     if (result.status === 'sent') {
       router.refresh();
+      if (fixedTable || takeawayOnly) router.push(`/waiter?branch=${branchId}`);
       return { status: 'sent' as const, message: t('waiter.sent') };
     }
     if (result.status === 'queued') {
@@ -45,7 +60,9 @@ export function WaiterScreen({ branches, branchId, currency, categories, tables 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold">{t('waiter.title')}</h1>
-          <p className="text-sm text-neutral-500">{t('waiter.subtitle')}</p>
+          <p className="text-sm text-neutral-500">
+            {fixedTable || takeawayOnly ? t('waiter.tableSubtitle') : t('waiter.subtitle')}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {outbox.pending > 0 ? (
@@ -88,13 +105,27 @@ export function WaiterScreen({ branches, branchId, currency, categories, tables 
         </div>
       ) : null}
 
+      {fixedTable || takeawayOnly ? (
+        <div className="flex items-center justify-between rounded-xl border border-neutral-200 bg-white px-4 py-3">
+          <div>
+            <p className="text-xs text-neutral-500">{t('waiter.table')}</p>
+            <p className="text-lg font-semibold">
+              <bdi>{takeawayOnly ? t('waiter.takeaway') : fixedTable?.tableNumber}</bdi>
+            </p>
+          </div>
+          <Link href={`/waiter?branch=${branchId}`} className="text-sm underline">
+            {t('waiter.backToFloor')}
+          </Link>
+        </div>
+      ) : null}
+
       <OrderComposer
         repeatBranchId={branchId}
         categories={categories}
         currency={currency}
-        tables={tables}
-        showTablePicker
-        serviceTypes={['DINE_IN', 'TAKEAWAY']}
+        tables={fixedTable ? [fixedTable] : takeawayOnly ? [] : tables}
+        showTablePicker={!fixedTable && !takeawayOnly}
+        serviceTypes={takeawayOnly ? ['TAKEAWAY'] : ['DINE_IN', 'TAKEAWAY']}
         submitLabel={t('composer.send')}
         onSubmit={submit}
       />

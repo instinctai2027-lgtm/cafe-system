@@ -12,6 +12,8 @@ import {
   modifiers,
   orderItems,
   orders,
+  discountCodeRedemptions,
+  discountCodes,
   organizations,
   outboxEvents,
   payments,
@@ -182,6 +184,8 @@ export async function resetDemoData(db: Database): Promise<void> {
     await tx.delete(inventoryLedger).where(sql`${inventoryLedger.tenantId} = ${tenant}`);
     await tx.delete(orderItems).where(sql`${orderItems.tenantId} = ${tenant}`);
     await tx.delete(orders).where(sql`${orders.tenantId} = ${tenant}`);
+    await tx.delete(discountCodeRedemptions).where(sql`${discountCodeRedemptions.tenantId} = ${tenant}`);
+    await tx.delete(discountCodes).where(sql`${discountCodes.tenantId} = ${tenant}`);
     await tx.delete(shifts).where(sql`${shifts.tenantId} = ${tenant}`);
     await tx.delete(recipes).where(sql`${recipes.tenantId} = ${tenant}`);
     await tx.delete(inventoryItems).where(sql`${inventoryItems.tenantId} = ${tenant}`);

@@ -82,7 +82,13 @@ Also proven on a throwaway database: `npm run db:migrate` then `npm run db:seed`
    both the image allow-list and the content security policy, so a host cannot render-block
    itself.
 
-3. Deploy. The first build is the real test of the env vars: a missing `DATABASE_URL` or
+3. Function region: **fra1 (Frankfurt)**, next to the Neon database. Vercel defaults new
+   projects to `iad1` (Washington), which puts an ocean between every query and the
+   database: measured on this project, moving to `fra1` took TTFB from 595-964 ms down to
+   225-241 ms on the same routes with nothing else changed. `vercel.json` pins it, and the
+   project setting must match.
+
+4. Deploy. The first build is the real test of the env vars: a missing `DATABASE_URL` or
    `SESSION_SECRET` fails the build rather than limping along.
 
 ## Step 4: the background jobs

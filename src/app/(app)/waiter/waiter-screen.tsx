@@ -1,0 +1,103 @@
+'use client';
+
+import { useRouter } from 'next/navigation';
+import Link from 'next/link';
+import { OrderComposer, type ComposerCategory, type ComposerTable, type SubmitPayload } from '@/components/order-composer';
+import { useOutbox } from '@/components/use-outbox';
+import { useI18n } from '@/lib/i18n/client';
+
+interface WaiterScreenProps {
+  branches: { id: string; name: string }[];
+  branchId: string;
+  currency: string;
+  categories: ComposerCategory[];
+  tables: ComposerTable[];
+}
+
+export function WaiterScreen({ branches, branchId, currency, categories, tables }: WaiterScreenProps) {
+  const router = useRouter();
+  const outbox = useOutbox();
+  const { t } = useI18n();
+
+  async function submit(payload: SubmitPayload) {
+    const result = await outbox.submit('/api/orders', {
+      ...payload,
+      branchId,
+      source: 'WAITER',
+      status: 'SUBMITTED',
+    });
+
+    if (result.status === 'sent') {
+      router.refresh();
+      return { status: 'sent' as const, message: t('waiter.sent') };
+    }
+    if (result.status === 'queued') {
+      return {
+        status: 'queued' as const,
+        message: t('waiter.queuedMessage', { count: outbox.pending }),
+      };
+    }
+    throw new Error(result.status === 'review' || result.status === 'failed' ? result.message : t('waiter.sendFailed'));
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold">{t('waiter.title')}</h1>
+          <p className="text-sm text-neutral-500">{t('waiter.subtitle')}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {outbox.pending > 0 ? (
+            <button
+              type="button"
+              onClick={() => void outbox.flush()}
+              className="rounded-full bg-amber-100 px-3 py-1.5 text-xs font-medium text-amber-900"
+            >
+              {t('waiter.queued', { count: outbox.pending })}
+            </button>
+          ) : (
+            <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700">
+              {t('waiter.allSent')}
+            </span>
+          )}
+          {branches.length > 1 ? (
+            <div className="flex gap-1">
+              {branches.map((branch) => (
+                <Link
+                  key={branch.id}
+                  href={`/waiter?branch=${branch.id}`}
+                  className={`rounded-md px-2.5 py-1.5 text-xs font-medium ${
+                    branch.id === branchId ? 'bg-neutral-900 text-white' : 'bg-white ring-1 ring-neutral-200'
+                  }`}
+                >
+                  {branch.name}
+                </Link>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      {outbox.lastError ? (
+        <div className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+          {outbox.lastError}
+          <button type="button" className="ms-2 underline" onClick={outbox.clearError}>
+            {t('common.dismiss')}
+          </button>
+        </div>
+      ) : null}
+
+      <OrderComposer
+        repeatBranchId={branchId}
+        categories={categories}
+        currency={currency}
+        tables={tables}
+        showTablePicker
+        serviceTypes={['DINE_IN', 'TAKEAWAY']}
+        submitLabel={t('composer.send')}
+        onSubmit={submit}
+      />
+    </div>
+  );
+}

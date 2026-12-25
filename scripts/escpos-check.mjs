@@ -1,0 +1,14 @@
+const BASE = 'http://127.0.0.1:3100';
+const res = await fetch(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'cashier.maadi@demo.local', password: 'Demo#Pass1' }) });
+const token = /cms_session=([^;]+)/.exec(res.headers.get('set-cookie') ?? '')[1];
+const list = await fetch(`${BASE}/api/orders?branchId=00000000-0000-4000-8000-000000000010&status=SUBMITTED,IN_PREP,READY,SERVED`, { headers: { cookie: `cms_session=${token}` } });
+const body = await list.json();
+const order = body.data.orders[0];
+const bytes = await fetch(`${BASE}/api/orders/${order.id}/receipt/escpos`, { headers: { cookie: `cms_session=${token}` } });
+const buffer = Buffer.from(await bytes.arrayBuffer());
+console.log('status', bytes.status, 'type', bytes.headers.get('content-type'), 'bytes', buffer.length);
+console.log('starts with init:', buffer[0] === 0x1b && buffer[1] === 0x40, '| ends with cut:', [...buffer.slice(-4)].join(',') === '29,86,66,0');
+const text = buffer.toString('utf8');
+console.log('has order number:', text.includes(`#${order.orderNumber}`), '| has total:', /TOTAL EGP/.test(text));
+const anon = await fetch(`${BASE}/api/orders/${order.id}/receipt/escpos`);
+console.log('anonymous:', anon.status);

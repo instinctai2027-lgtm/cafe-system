@@ -1,0 +1,160 @@
+/**
+ * One error type for the whole domain layer.
+ *
+ * Every failure that a caller is expected to handle carries a stable machine
+ * code, an HTTP status, a human message and - importantly for the offline
+ * outbox - a `retryable` flag that says whether repeating the same request
+ * later could succeed unchanged.
+ */
+
+export type ErrorCode =
+  | 'UNAUTHENTICATED'
+  | 'FORBIDDEN'
+  | 'NOT_FOUND'
+  | 'VALIDATION_ERROR'
+  | 'CONFLICT'
+  | 'IDEMPOTENCY_KEY_REUSED'
+  | 'INVALID_TRANSITION'
+  | 'VERSION_CONFLICT'
+  | 'PRODUCT_UNAVAILABLE'
+  | 'MODIFIER_INVALID'
+  | 'INSUFFICIENT_STOCK'
+  | 'PRICE_CHANGED'
+  | 'ORDER_NOT_PAYABLE'
+  | 'PAYMENT_EXCEEDS_BALANCE'
+  | 'SHIFT_ALREADY_OPEN'
+  | 'SHIFT_NOT_OPEN'
+  | 'SHIFT_CLOSED'
+  | 'MANAGER_APPROVAL_REQUIRED'
+  | 'INVALID_CREDENTIALS'
+  | 'TABLE_TOKEN_INVALID'
+  | 'TENANT_FORBIDDEN'
+  | 'BRANCH_FORBIDDEN'
+  | 'RATE_LIMITED'
+  | 'DATABASE_UNAVAILABLE'
+  | 'INTERNAL';
+
+const STATUS_BY_CODE: Record<ErrorCode, number> = {
+  UNAUTHENTICATED: 401,
+  FORBIDDEN: 403,
+  NOT_FOUND: 404,
+  VALIDATION_ERROR: 422,
+  CONFLICT: 409,
+  IDEMPOTENCY_KEY_REUSED: 409,
+  INVALID_TRANSITION: 409,
+  VERSION_CONFLICT: 409,
+  PRODUCT_UNAVAILABLE: 409,
+  MODIFIER_INVALID: 422,
+  INSUFFICIENT_STOCK: 409,
+  PRICE_CHANGED: 409,
+  ORDER_NOT_PAYABLE: 409,
+  PAYMENT_EXCEEDS_BALANCE: 409,
+  SHIFT_ALREADY_OPEN: 409,
+  SHIFT_NOT_OPEN: 409,
+  SHIFT_CLOSED: 409,
+  MANAGER_APPROVAL_REQUIRED: 403,
+  INVALID_CREDENTIALS: 401,
+  TABLE_TOKEN_INVALID: 404,
+  TENANT_FORBIDDEN: 403,
+  BRANCH_FORBIDDEN: 403,
+  RATE_LIMITED: 429,
+  DATABASE_UNAVAILABLE: 503,
+  INTERNAL: 500,
+};
+
+/**
+ * Whether the identical request could succeed if repeated later.
+ *
+ * Used by the offline outbox to decide between retrying with backoff and
+ * surfacing the problem to the waiter. Note that "insufficient stock" and
+ * "product unavailable" are deliberately NOT retryable: retrying cannot help
+ * until a human changes the menu or the stock, so the UI must ask the waiter.
+ */
+const RETRYABLE: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
+  'CONFLICT',
+  'VERSION_CONFLICT',
+  'RATE_LIMITED',
+  'DATABASE_UNAVAILABLE',
+  'INTERNAL',
+]);
+
+export interface ErrorDetail {
+  readonly field?: string;
+  readonly message: string;
+  readonly [key: string]: unknown;
+}
+
+export class AppError extends Error {
+  readonly code: ErrorCode;
+  readonly status: number;
+  readonly details: readonly ErrorDetail[];
+  readonly retryable: boolean;
+
+  constructor(
+    code: ErrorCode,
+    message: string,
+    options: { details?: readonly ErrorDetail[]; retryable?: boolean; cause?: unknown } = {},
+  ) {
+    super(message, options.cause === undefined ? undefined : { cause: options.cause });
+    this.name = 'AppError';
+    this.code = code;
+    this.status = STATUS_BY_CODE[code];
+    this.details = options.details ?? [];
+    this.retryable = options.retryable ?? RETRYABLE.has(code);
+  }
+
+  toJSON() {
+    return {
+      code: this.code,
+      message: this.message,
+      details: this.details,
+      retryable: this.retryable,
+    };
+  }
+}
+
+export const errors = {
+  unauthenticated: (message = 'Sign in to continue.') => new AppError('UNAUTHENTICATED', message),
+  forbidden: (message = 'You do not have permission to do that.', details?: ErrorDetail[]) =>
+    new AppError('FORBIDDEN', message, { details }),
+  notFound: (message = 'Not found.') => new AppError('NOT_FOUND', message),
+  validation: (message: string, details?: ErrorDetail[]) =>
+    new AppError('VALIDATION_ERROR', message, { details }),
+  conflict: (message: string, details?: ErrorDetail[]) => new AppError('CONFLICT', message, { details }),
+  databaseUnavailable: (cause?: unknown) =>
+    new AppError('DATABASE_UNAVAILABLE', 'The database did not answer in time. Try again in a moment.', {
+      cause,
+      retryable: true,
+    }),
+  idempotencyReuse: (message = 'This idempotency key was already used with a different request body.') =>
+    new AppError('IDEMPOTENCY_KEY_REUSED', message),
+  invalidTransition: (message: string, details?: ErrorDetail[]) =>
+    new AppError('INVALID_TRANSITION', message, { details }),
+  versionConflict: (message = 'This record changed while you were working on it. Reload and try again.') =>
+    new AppError('VERSION_CONFLICT', message),
+  productUnavailable: (message: string, details?: ErrorDetail[]) =>
+    new AppError('PRODUCT_UNAVAILABLE', message, { details }),
+  modifierInvalid: (message: string, details?: ErrorDetail[]) =>
+    new AppError('MODIFIER_INVALID', message, { details }),
+  insufficientStock: (message: string, details?: ErrorDetail[]) =>
+    new AppError('INSUFFICIENT_STOCK', message, { details }),
+  priceChanged: (message: string, details?: ErrorDetail[]) =>
+    new AppError('PRICE_CHANGED', message, { details }),
+  orderNotPayable: (message: string) => new AppError('ORDER_NOT_PAYABLE', message),
+  paymentExceedsBalance: (message: string, details?: ErrorDetail[]) =>
+    new AppError('PAYMENT_EXCEEDS_BALANCE', message, { details }),
+  managerApprovalRequired: (message = 'A manager PIN is required for this action.') =>
+    new AppError('MANAGER_APPROVAL_REQUIRED', message),
+  invalidCredentials: (message = 'Email or password is incorrect.') =>
+    new AppError('INVALID_CREDENTIALS', message),
+  tenantForbidden: (message = 'This resource belongs to another organization.') =>
+    new AppError('TENANT_FORBIDDEN', message),
+  branchForbidden: (message = 'You are not assigned to this branch.') =>
+    new AppError('BRANCH_FORBIDDEN', message),
+  internal: (message = 'Something went wrong. The request was not completed.', cause?: unknown) =>
+    new AppError('INTERNAL', message, { cause }),
+};
+
+export function isAppError(error: unknown): error is AppError {
+  return error instanceof AppError;
+}

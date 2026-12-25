@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Cafe operations">
+  <rect width="512" height="512" rx="96" fill="#111827"/>
+  <path d="M128 176h192v96a96 96 0 0 1-96 96h-0a96 96 0 0 1-96-96z" fill="#f9fafb"/>
+  <path d="M320 200h32a48 48 0 0 1 0 96h-32" fill="none" stroke="#f9fafb" stroke-width="24"/>
+  <rect x="112" y="392" width="240" height="24" rx="12" fill="#f9fafb"/>
+</svg>

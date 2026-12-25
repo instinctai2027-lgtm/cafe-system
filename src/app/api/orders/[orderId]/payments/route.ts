@@ -1,0 +1,27 @@
+import { getDb } from '@/db';
+import { requireActorFromRequest } from '@/server/auth/actor';
+import { recordPayment } from '@/server/services/payments';
+import { clientMeta, jsonOk, parseBody, readJson, requireIdempotencyKey, route } from '@/server/http/api';
+import { recordPaymentSchema } from '@/server/validation/payments';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+export const POST = route(async (request: Request, context: { params: Promise<{ orderId: string }> }) => {
+  const { orderId } = await context.params;
+  const db = getDb();
+  const actor = await requireActorFromRequest(db, request);
+  const body = await readJson(request);
+  const idempotencyKey = requireIdempotencyKey(request, body);
+  const input = parseBody(recordPaymentSchema, body);
+
+  const result = await recordPayment(db, {
+    actor,
+    orderId,
+    input,
+    idempotencyKey,
+    meta: clientMeta(request),
+  });
+
+  return jsonOk({ payment: result.payment, order: result.order, fullyPaid: result.fullyPaid }, { status: 201 });
+});

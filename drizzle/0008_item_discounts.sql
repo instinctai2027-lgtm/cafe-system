@@ -1,0 +1,5 @@
+ALTER TABLE "order_items" DROP CONSTRAINT "order_items_line_total_consistent";--> statement-breakpoint
+ALTER TABLE "order_items" ADD COLUMN "discount_minor" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "order_items" ADD CONSTRAINT "order_items_discount_non_negative" CHECK ("order_items"."discount_minor" >= 0);--> statement-breakpoint
+ALTER TABLE "order_items" ADD CONSTRAINT "order_items_discount_within_line" CHECK ("order_items"."discount_minor" <= "order_items"."unit_price_minor" * "order_items"."quantity" + "order_items"."modifiers_total_minor");--> statement-breakpoint
+ALTER TABLE "order_items" ADD CONSTRAINT "order_items_line_total_consistent" CHECK ("order_items"."line_total_minor" = "order_items"."unit_price_minor" * "order_items"."quantity" + "order_items"."modifiers_total_minor" - "order_items"."discount_minor");

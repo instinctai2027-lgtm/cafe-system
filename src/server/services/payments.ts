@@ -1,0 +1,290 @@
+import { and, eq, sql } from 'drizzle-orm';
+import type { Database, Db } from '@/db';
+import { withTransaction } from '@/db';
+import { orders, payments, shifts } from '@/db/schema';
+import type { Payment } from '@/db/schema';
+import { newId } from '@/lib/ids';
+import { assertBranchAccess, assertCan, resolveTenantScope } from '@/server/auth/actor';
+import type { SessionActor } from '@/server/auth/session';
+import { errors } from '@/server/errors';
+import type { RecordPaymentInput, RefundPaymentInput } from '@/server/validation/payments';
+import { writeAuditLog } from './audit';
+import { verifyManagerPin } from './manager-approval';
+import { loadOrderView, type OrderView } from './order-view';
+import { enqueueOutboxEvent } from './outbox';
+
+/**
+ * Payments.
+ *
+ * Payment status is deliberately separate from preparation status: settling a
+ * bill at the counter never moves the kitchen ticket forward, and a ready order
+ * is not "paid" just because it left the pass. An order becomes PAID only when
+ * the completed payments (minus refunds) cover the total.
+ */
+
+const PAYABLE_STATUSES = ['SUBMITTED', 'IN_PREP', 'READY', 'SERVED'] as const;
+
+export async function recordPayment(
+  db: Database,
+  params: {
+    actor: SessionActor;
+    orderId: string;
+    input: RecordPaymentInput;
+    idempotencyKey: string;
+    meta?: { ip?: string | null; userAgent?: string | null };
+  },
+): Promise<{ payment: Payment; order: OrderView; fullyPaid: boolean }> {
+  return withTransaction(db, async (tx) => {
+    const orderRows = await tx.select().from(orders).where(eq(orders.id, params.orderId)).for('update').limit(1);
+    const order = orderRows[0];
+    if (!order) throw errors.notFound('Order not found.');
+
+    const tenantId = resolveTenantScope(params.actor, order.tenantId);
+    assertBranchAccess(params.actor, tenantId, order.branchId);
+    assertCan(params.actor, 'order:pay', order.branchId);
+
+    const existing = await tx
+      .select()
+      .from(payments)
+      .where(and(eq(payments.tenantId, tenantId), eq(payments.idempotencyKey, params.idempotencyKey)))
+      .limit(1);
+    if (existing[0]) {
+      const view = await loadOrderView(tx, tenantId, order.id);
+      return {
+        payment: existing[0],
+        order: view!,
+        fullyPaid: order.status === 'PAID',
+      };
+    }
+
+    if (!PAYABLE_STATUSES.includes(order.status as (typeof PAYABLE_STATUSES)[number])) {
+      throw errors.orderNotPayable(`An order in ${order.status} cannot take a payment.`);
+    }
+
+    const paidRow = await tx
+      .select({
+        paid: sql<number>`coalesce(sum(case when ${payments.refundOfPaymentId} is null then ${payments.amountMinor} else -${payments.amountMinor} end), 0)::int`,
+      })
+      .from(payments)
+      .where(and(eq(payments.tenantId, tenantId), eq(payments.orderId, order.id), eq(payments.status, 'COMPLETED')));
+    const paidMinor = paidRow[0]?.paid ?? 0;
+    const remaining = order.totalMinor - paidMinor;
+
+    if (params.input.amountMinor > remaining) {
+      throw errors.paymentExceedsBalance('That is more than the outstanding balance.', [
+        {
+          field: 'amountMinor',
+          message: 'Payment exceeds the remaining balance',
+          remainingMinor: remaining,
+          attemptedMinor: params.input.amountMinor,
+        },
+      ]);
+    }
+
+    let shiftId = params.input.shiftId ?? null;
+    if (shiftId) {
+      const shiftRows = await tx
+        .select({ id: shifts.id, status: shifts.status })
+        .from(shifts)
+        .where(and(eq(shifts.id, shiftId), eq(shifts.tenantId, tenantId), eq(shifts.branchId, order.branchId)))
+        .limit(1);
+      if (!shiftRows[0] || shiftRows[0].status !== 'OPEN') {
+        throw errors.conflict('That shift is not open.');
+      }
+    } else {
+      const openShift = await tx
+        .select({ id: shifts.id })
+        .from(shifts)
+        .where(
+          and(
+            eq(shifts.tenantId, tenantId),
+            eq(shifts.branchId, order.branchId),
+            eq(shifts.cashierUserId, params.actor.userId),
+            eq(shifts.status, 'OPEN'),
+          ),
+        )
+        .limit(1);
+      shiftId = openShift[0]?.id ?? null;
+    }
+
+    const now = new Date();
+    const insertedRows = await tx
+      .insert(payments)
+      .values({
+        tenantId,
+        branchId: order.branchId,
+        orderId: order.id,
+        shiftId,
+        method: params.input.method,
+        status: 'COMPLETED',
+        amountMinor: params.input.amountMinor,
+        externalRef: params.input.externalRef ?? null,
+        idempotencyKey: params.idempotencyKey,
+        createdByUserId: params.actor.userId,
+        createdAt: now,
+        completedAt: now,
+      })
+      .returning();
+    const payment = insertedRows[0];
+    if (!payment) throw errors.internal('The payment could not be recorded.');
+
+    const fullyPaid = paidMinor + payment.amountMinor >= order.totalMinor;
+    if (fullyPaid) {
+      const updated = await tx
+        .update(orders)
+        .set({ status: 'PAID', version: order.version + 1, updatedAt: now })
+        .where(and(eq(orders.id, order.id), eq(orders.tenantId, tenantId), eq(orders.version, order.version)))
+        .returning({ id: orders.id });
+      if (!updated[0]) throw errors.versionConflict();
+
+      await enqueueOutboxEvent(tx, {
+        tenantId,
+        branchId: order.branchId,
+        type: 'order.paid',
+        payload: {
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          totalMinor: order.totalMinor,
+          paidMinor: paidMinor + payment.amountMinor,
+          currency: order.currency,
+        },
+      });
+    }
+
+    await writeAuditLog(tx, {
+      tenantId,
+      branchId: order.branchId,
+      actorUserId: params.actor.userId,
+      actorRole: params.actor.roles.map((role) => role.code).join(','),
+      action: 'payment.recorded',
+      entityType: 'payment',
+      entityId: payment.id,
+      after: {
+        orderId: order.id,
+        method: payment.method,
+        amountMinor: payment.amountMinor,
+        shiftId,
+        fullyPaid,
+      },
+      ip: params.meta?.ip ?? null,
+      userAgent: params.meta?.userAgent ?? null,
+    });
+
+    const view = await loadOrderView(tx, tenantId, order.id);
+    if (!view) throw errors.internal('The order could not be reloaded after the payment.');
+    return { payment, order: view, fullyPaid };
+  });
+}
+
+export async function refundPayment(
+  db: Database,
+  params: {
+    actor: SessionActor;
+    paymentId: string;
+    input: RefundPaymentInput;
+    meta?: { ip?: string | null; userAgent?: string | null };
+  },
+): Promise<{ payment: Payment; refundedMinor: number }> {
+  return withTransaction(db, async (tx) => {
+    const paymentRows = await tx.select().from(payments).where(eq(payments.id, params.paymentId)).for('update').limit(1);
+    const original = paymentRows[0];
+    if (!original) throw errors.notFound('Payment not found.');
+
+    const tenantId = resolveTenantScope(params.actor, original.tenantId);
+    assertBranchAccess(params.actor, tenantId, original.branchId);
+    assertCan(params.actor, 'order:refund', original.branchId);
+
+    if (original.refundOfPaymentId) {
+      throw errors.conflict('A refund cannot itself be refunded.');
+    }
+
+    const refundedRow = await tx
+      .select({ refunded: sql<number>`coalesce(sum(${payments.amountMinor}), 0)::int` })
+      .from(payments)
+      .where(
+        and(
+          eq(payments.tenantId, tenantId),
+          eq(payments.refundOfPaymentId, original.id),
+          eq(payments.status, 'COMPLETED'),
+        ),
+      );
+    const alreadyRefunded = refundedRow[0]?.refunded ?? 0;
+    const refundable = original.amountMinor - alreadyRefunded;
+    if (params.input.amountMinor > refundable) {
+      throw errors.conflict('That is more than the refundable amount.', [
+        { field: 'amountMinor', message: 'Exceeds refundable amount', refundableMinor: refundable },
+      ]);
+    }
+
+    const manager = await verifyManagerPin(tx, {
+      tenantId,
+      branchId: original.branchId,
+      pin: params.input.managerPin,
+    });
+
+    const now = new Date();
+    const insertedRows = await tx
+      .insert(payments)
+      .values({
+        tenantId,
+        branchId: original.branchId,
+        orderId: original.orderId,
+        shiftId: original.shiftId,
+        method: original.method,
+        status: 'COMPLETED',
+        amountMinor: params.input.amountMinor,
+        idempotencyKey: `refund:${original.id}:${newId()}`,
+        refundOfPaymentId: original.id,
+        createdByUserId: params.actor.userId,
+        createdAt: now,
+        completedAt: now,
+      })
+      .returning();
+    const refund = insertedRows[0];
+    if (!refund) throw errors.internal('The refund could not be recorded.');
+
+    const refundedTotal = alreadyRefunded + refund.amountMinor;
+    if (refundedTotal >= original.amountMinor) {
+      await tx.update(payments).set({ status: 'REFUNDED' }).where(eq(payments.id, original.id));
+    }
+
+    await writeAuditLog(tx, {
+      tenantId,
+      branchId: original.branchId,
+      actorUserId: params.actor.userId,
+      actorRole: params.actor.roles.map((role) => role.code).join(','),
+      action: 'payment.refunded',
+      entityType: 'payment',
+      entityId: refund.id,
+      before: { paymentId: original.id, amountMinor: original.amountMinor, alreadyRefunded },
+      after: { refundedMinor: refund.amountMinor, refundedTotal },
+      metadata: { approvedBy: manager.managerUserId, reason: params.input.reason ?? null },
+      ip: params.meta?.ip ?? null,
+      userAgent: params.meta?.userAgent ?? null,
+    });
+
+    await enqueueOutboxEvent(tx, {
+      tenantId,
+      branchId: original.branchId,
+      type: 'payment.refunded',
+      payload: {
+        orderId: original.orderId,
+        paymentId: original.id,
+        refundId: refund.id,
+        amountMinor: refund.amountMinor,
+      },
+    });
+
+    return { payment: refund, refundedMinor: refundedTotal };
+  });
+}
+
+export async function sumCompletedPayments(db: Db, tenantId: string, orderId: string): Promise<number> {
+  const rows = await db
+    .select({
+      paid: sql<number>`coalesce(sum(case when ${payments.refundOfPaymentId} is null then ${payments.amountMinor} else -${payments.amountMinor} end), 0)::int`,
+    })
+    .from(payments)
+    .where(and(eq(payments.tenantId, tenantId), eq(payments.orderId, orderId), eq(payments.status, 'COMPLETED')));
+  return rows[0]?.paid ?? 0;
+}

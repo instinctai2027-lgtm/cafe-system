@@ -1,0 +1,63 @@
+import Link from 'next/link';
+import { requirePageActor } from '@/server/auth/page';
+import { hasPermission, permissionsFor } from '@/server/auth/permissions';
+import { SignOutButton } from '@/components/sign-out-button';
+import { LanguageToggle } from '@/components/language-toggle';
+import { getLocale } from '@/lib/i18n/server';
+import { translate } from '@/lib/i18n/dictionary';
+
+export const dynamic = 'force-dynamic';
+
+const NAV = [
+  { href: '/waiter', key: 'nav.floor' as const, permission: 'order:create' as const },
+  { href: '/kitchen', key: 'nav.kitchen' as const, permission: 'kitchen:read' as const },
+  { href: '/cashier', key: 'nav.cashier' as const, permission: 'order:pay' as const },
+  { href: '/admin', key: 'nav.admin' as const, permission: 'menu:manage' as const },
+  { href: '/reports', key: 'nav.reports' as const, permission: 'report:read' as const },
+];
+
+export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  const actor = await requirePageActor();
+  const locale = await getLocale();
+  const items = NAV.filter((item) => hasPermission(actor, item.permission));
+  const permissionCount = permissionsFor(actor.roles).size;
+
+  return (
+    <div className="flex min-h-dvh flex-col">
+      <header className="sticky top-0 z-10 border-b border-neutral-200 bg-white/90 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
+          <Link href="/" className="text-sm font-semibold tracking-tight">
+            {translate(locale, 'app.name')}
+          </Link>
+          <nav className="flex flex-1 flex-wrap items-center gap-1">
+            {items.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="rounded-md px-3 py-1.5 text-sm font-medium text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900"
+              >
+                {translate(locale, item.key)}
+              </Link>
+            ))}
+          </nav>
+          <div className="flex items-center gap-2 text-sm text-neutral-500">
+            <span className="hidden sm:inline">{actor.fullName}</span>
+            <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs">
+              {[...new Set(actor.roles.map((role) => role.code))].map((code) => code.replace('_', ' ')).join(', ') || '—'}
+            </span>
+            <LanguageToggle />
+            <SignOutButton />
+          </div>
+        </div>
+      </header>
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">{children}</main>
+      <footer className="border-t border-neutral-200 px-4 py-3 text-xs text-neutral-400">
+        {permissionCount} {translate(locale, 'common.permissions')} · {translate(locale, 'common.sessionExpires')}{' '}
+        {actor.expiresAt.toLocaleTimeString(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', {
+          hour: '2-digit',
+          minute: '2-digit',
+        })}
+      </footer>
+    </div>
+  );
+}

@@ -1,0 +1,34 @@
+@import 'tailwindcss';
+
+:root {
+  color-scheme: light dark;
+}
+
+body {
+  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+/* Thermal receipt: the preview on screen uses the same 72 mm column that an
+   80 mm printer produces, so what the cashier sees is what comes out. */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .receipt,
+  .receipt * {
+    visibility: visible;
+  }
+  .receipt {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 72mm;
+    padding: 2mm;
+  }
+  .receipt-58 {
+    width: 50mm;
+  }
+  @page {
+    margin: 0;
+    size: 80mm auto;
+  }
+}

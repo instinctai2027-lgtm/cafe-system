@@ -1,0 +1,270 @@
+# Cafe System
+
+Multi-tenant, multi-branch cafe operations: waiter tablets, self-service QR and kiosk
+ordering, a cashier POS, kitchen/bar displays, and the back office, in one codebase.
+
+**Status: Phases One to Ten complete.** Phase One is the project structure, database
+schema, seed data and the core order backend. Phase Two is the operational UI on top of
+it:  sign-in, the waiter tablet, kitchen/bar displays, the cashier POS with receipts and
+shifts, the customer QR and kiosk screens, and the branch admin screen. Everything below
+was executed and tested locally; nothing has been pushed or deployed.
+
+---
+
+## 1. What is implemented and proven
+
+| Area | What exists | Evidence |
+| --- | --- | --- |
+| Schema | 25 tables, 14 enums, composite tenant-safe foreign keys, check constraints, partial unique indexes | `src/db/schema.ts`, `drizzle/0000_init.sql` |
+| Append-only ledger | `inventory_ledger` rejects UPDATE/DELETE/TRUNCATE by trigger | `drizzle/0001_append_only_ledger.sql` |
+| Seed | One organization, two branches with different settings, tables + QR tokens, menu, modifier groups, branch overrides, inventory + recipes, users for every role | `src/db/seed-data.ts`, `src/db/seed.ts` |
+| Auth | scrypt password/PIN hashes, server-side sessions, HTTP-only cookie, session resolved from the database on every request | `src/server/auth/*` |
+| RBAC | Permission matrix per role, enforced in services (not the UI), branch-scoped | `src/server/auth/permissions.ts` |
+| Order creation | Server-side pricing, immutable snapshots, idempotency, atomic stock deduction, ledger, audit, outbox, all in one transaction | `src/server/services/create-order.ts` |
+| State machine | Explicit transitions with permissions, manager PIN, stock reversal | `src/server/services/state-machine.ts`, `transition-order.ts` |
+| Payments | Cash/card/wallet, split payments, refunds with manager PIN, shift Z-report | `src/server/services/payments.ts`, `shifts.ts` |
+| Webhooks | Durable outbox, per-endpoint deliveries, HMAC signatures, retries with backoff, dead-letter | `src/server/services/webhook-dispatch.ts` |
+| Offline contract | Framework-free outbox with IndexedDB storage, idempotency keys, retry classification | `src/lib/offline/*` |
+| Waiter PWA | Table picker, menu grid, modifier sheet, cart, notes, submit through the offline queue, queued-order badge, installable manifest + shell worker | `src/app/(app)/waiter/*`, `src/components/order-composer.tsx`, `src/components/use-outbox.ts` |
+| Kitchen / bar | Station filter, three live columns, per-item start/ready/picked-up, adaptive polling | `src/app/(app)/kitchen/*` |
+| Cashier POS | Open orders, split and mixed payments, receipt preview + thermal print CSS, shift open/close with Z-report | `src/app/(app)/cashier/*` |
+| Self-service | Table QR and shared kiosk menus, cart, order placement, confirmation screen | `src/app/order/[token]/*`, `src/app/kiosk/[token]/*` |
+| Branch admin | 86 toggle, per-branch price override, stock restock/wastage, audit trail | `src/app/(app)/admin/*` |
+| Tests | 107 tests over 23 files, including all ten required scenarios plus item-level preparation | `tests/` |
+
+## 2. Getting started
+
+```bash
+npm install
+cp .env.example .env          # point DATABASE_URL at your local Postgres
+npm run db:migrate            # applies drizzle/*.sql
+npm run db:seed               # idempotent; refuses production
+npm run dev                   # http://localhost:3000
+npm test                      # needs TEST_DATABASE_URL (a throwaway database)
+```
+
+The seed prints its demo credentials. All demo users share one password; managers also
+have a 4-digit approval PIN (printed by the seed, never stored in plaintext).
+
+### Commands
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` / `build` / `start` | Next.js app |
+| `npm run typecheck` | `tsc --noEmit` (strict) |
+| `npm run db:generate` | Generate a migration from `src/db/schema.ts` |
+| `npm run db:migrate` | Apply migrations |
+| `npm run db:seed` | Seed demo data (`--force` to recreate) |
+| `npm test` | Vitest: unit + integration |
+
+### Prove the install end to end
+
+`node scripts/smoke.mjs` runs against a running `next start` and a freshly seeded database: it
+creates its own order, takes a split payment, closes a shift, moves a kitchen item through
+preparation, restocks through the ledger, and checks the audit trail and the outbox. It needs
+no history, so a new database is the right place to run it.
+
+## 3. Architecture decisions
+
+### Money and quantities are integers
+Money is an integer count of minor units (`*_minor`, piastres for EGP). Ingredient
+quantities are integer thousandths (`*_milli`: 18 g = 18000). No `numeric`, no floats,
+no rounding drift; `orders` even carries a check constraint asserting the total equals
+subtotal − discount + tax + service charge.
+
+### Tenant isolation is structural
+Every tenant-owned table has `tenant_id`; branch-owned tables also have `branch_id`.
+Composite foreign keys include `tenant_id`, so a row cannot reference another tenant's
+branch, product or order even with a direct SQL insert. Services re-check on every read
+and write: the tenant comes from the session, never from the request body.
+
+`SUPER_ADMIN` is a platform-level role: the account has no tenant of its own
+(`users.tenant_id IS NULL`, tied by a check constraint to `is_platform_admin`). Acting
+on a tenant requires naming it explicitly, and the access is written to the audit log
+(`platform.cross_tenant_access`).
+
+### Idempotency
+The client generates the key before the first attempt and reuses it on every retry. The
+order row carries `(tenant_id, idempotency_key)` unique plus a SHA-256 of the canonical
+request. A retry with the same payload returns the original order and touches no stock;
+the same key with a different payload is a 409. Concurrent duplicates are caught by the
+unique index and resolved by re-reading the winner.
+
+### Stock deduction cannot oversell
+Deduction is one conditional statement:
+
+```sql
+UPDATE inventory_items SET quantity_milli = quantity_milli - $need
+ WHERE id = $id AND tenant_id = $t AND branch_id = $b AND quantity_milli >= $need
+RETURNING quantity_milli;
+```
+
+Postgres re-evaluates the predicate under the row lock, so the second of two concurrent
+orders sees the reduced balance and fails instead of going negative. A check constraint
+(`quantity_milli >= 0`) is the backstop. Each movement appends a ledger row in the same
+transaction; the ledger is append-only and corrections are compensating entries.
+
+### The state machine owns `orders.status`
+Nothing else sets it. Each transition declares its permission, whether a manager PIN is
+required, and whether stock must be returned. Transitions lock the row
+(`SELECT … FOR UPDATE`) and are guarded by a version column, so two tablets cannot both
+apply a change and a stale screen gets a 409 rather than overwriting newer work.
+
+### Outbox, not fire-and-forget
+Webhook events are inserted in the same transaction as the order, then delivered from a
+separate request (`POST /api/internal/outbox/drain`, shared secret) that claims due
+deliveries with `FOR UPDATE SKIP LOCKED`. Failures back off and eventually dead-letter;
+they never roll back a sale.
+
+### Database driver
+Production uses `@neondatabase/serverless` over its WebSocket pool, because order
+creation needs interactive transactions and row locks - the HTTP driver cannot do that.
+Local development and tests use `node-postgres`. Both are exposed as one `Database` type,
+so no service knows which is in play. Use the pooled `-pooler` Neon host in
+`DATABASE_URL` so serverless invocations reuse connections.
+
+## 4. API
+
+All responses are `{ ok: true, data }` or `{ ok: false, error: { code, message, details, retryable } }`.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| POST | `/api/auth/login` | Sets an HTTP-only session cookie |
+| POST | `/api/auth/logout` | Revokes the session server-side |
+| GET | `/api/auth/session` | Actor, roles, permissions |
+| GET | `/api/health` | Includes a real database round-trip |
+| POST | `/api/orders` | Staff order. `Idempotency-Key` required |
+| GET | `/api/orders?branchId=&since=&status=&station=` | Polling list with cursor |
+| GET | `/api/orders/:id` | Tenant- and branch-scoped |
+| POST | `/api/orders/:id/status` | State machine transitions |
+| POST | `/api/orders/:id/payments` | Split payments; marks the order paid when covered |
+| POST | `/api/public/orders` | QR table or kiosk; no session |
+| GET | `/api/public/menu?qrToken=` / `?kioskToken=` | Customer menu |
+| GET | `/api/menu?branchId=` | Staff menu with branch overrides |
+| POST | `/api/internal/outbox/drain` | `x-internal-secret`; webhook worker |
+| GET | `/api/branches` | Branches this account may use |
+| GET | `/api/inventory?branchId=` | Stock with low-stock flags |
+| POST | `/api/inventory/:itemId/adjust` | Restock / wastage, ledgered |
+| PATCH | `/api/menu/products/:productId` | 86 flag and branch price override |
+| POST | `/api/orders/:id/items/:itemId/status` | Kitchen/bar item transitions |
+| GET/POST | `/api/shifts` | Current shift / open a shift |
+| POST | `/api/shifts/:shiftId/close` | Close with counted cash and Z-report |
+| GET | `/api/audit?branchId=` | Audit trail |
+
+## 4a. Language and direction
+
+Arabic is the default interface language; English is one tap away from the header (and from
+the login page). The choice is a cookie, and `<html lang dir>` is rendered on the server
+from it, so the first paint is already in the right direction. Every string lives in
+`src/lib/i18n/dictionary.ts`; no layout lives there. Layout uses logical spacing utilities
+(`ms-`/`me-`/`ps-`/`pe-`, `text-start`/`text-end`), so grids, ticket columns and the settle
+panel mirror correctly without per-screen RTL overrides. Order numbers and prices are
+wrapped in `<bdi>` inside Arabic sentences so they do not reorder. Receipts stay LTR with
+Latin numerals because thermal printers render Arabic shaping inconsistently.
+
+## 4b. Screens
+
+| Route | Who | What it does |
+| --- | --- | --- |
+| `/login` | everyone | Email + password, HTTP-only session cookie |
+| `/waiter` | waiter, cashier, manager | Table → menu → modifiers → cart → send. Orders survive a dropped connection. |
+| `/kitchen` | barista, manager | Live tickets by station, item-level start/ready/picked-up |
+| `/cashier` | cashier, manager | Settle orders (split/mixed), print a receipt, open and close the shift |
+| `/admin` | manager | 86 products, change one branch's price, restock, read the audit trail |
+| header | everyone | language switch (العربية / English) |
+| `/order/<qr-token>` | customer | Table menu, order, pay at the counter |
+| `/kiosk/<kiosk-token>` | customer | Shared kiosk, dine-in or takeaway |
+
+The app is installable (manifest + service worker). The worker caches the shell and
+deliberately never caches `/api/`: an order has to travel through the IndexedDB outbox,
+not through a stale HTTP response.
+
+## 5. Offline behaviour and its limits
+
+The tablet writes every order to IndexedDB before the first network attempt, with the
+idempotency key generated at that moment, and retries with backoff when connectivity
+returns. Retrying is safe because the key travels with the request.
+
+Limits, stated plainly: an offline tablet cannot know current stock or current prices.
+The server therefore rejects a stale submission with an actionable error
+(`PRICE_CHANGED` with both totals, `PRODUCT_UNAVAILABLE`, `INSUFFICIENT_STOCK` with the
+required and available amounts), and the outbox parks it for a human instead of retrying
+forever. Offline mode is "queue and reconcile", not "guaranteed to be accepted".
+
+## 6. Deployment (Vercel + Neon)
+
+The exact step-by-step, including the repository name and the env vars by name, is in
+`docs/deploy-runbook.md`. Nothing there has been executed.
+
+1. Create a Neon project and copy the **pooled** connection string.
+2. Create a Vercel project from this repository; set `DATABASE_URL`, `SESSION_SECRET`,
+   `INTERNAL_JOB_SECRET`, `APP_BASE_URL`, `WEBHOOK_TIMEOUT_MS`, `WEBHOOK_MAX_ATTEMPTS`, and
+   optionally `MENU_IMAGE_HOSTS` (comma-separated hostnames for product images).
+3. Run `npm run db:migrate` once against the Neon database (from a machine, with
+   `DATABASE_URL` set). Do **not** run the seed against production unless you intend to.
+4. Schedule a cron (Vercel Cron or any pinger) to `POST /api/internal/outbox/drain`
+   every minute with `x-internal-secret`.
+5. Check the audit chain on the same schedule: `npx tsx scripts/verify-audit-chain.ts
+   <admin email>` exits non-zero when a row has been rewritten, or call
+   `GET /api/audit/verify` with a manager session.
+
+Free-tier notes: Vercel Hobby is for non-commercial use, so a commercial deployment
+needs a paid plan. Neon Free sleeps when idle; the first request after a pause is slower
+and `@neondatabase/serverless` reconnects transparently. Nothing in this build requires a
+paid service, a persistent worker or extra infrastructure.
+
+## 7. Known limits / hardening left
+
+- **The audit trail has a screen** (`/admin/audit`) with the chain verdict on it, so a manager
+  can check it without a terminal. The verifier is also a CLI and an endpoint.
+- **Audit tamper evidence is only as good as the database owner.** The chain plus the
+  append-only trigger catch edits made through the application. Someone with full database
+  credentials can disable the trigger, rewrite a row and recompute the hashes forward.
+  Anchoring the head hash outside the database is not built.
+- **Audit retention is a command, not a scheduler.** `npx tsx scripts/prune-audit.ts <admin
+  email> <days>` prunes with a 30-day floor, runs as a real admin, and writes its own audit
+  entry. Wiring it to a monthly cron with a service account is an operational step, not code.
+- **Discounts** work at order level and at line level ("الشاي على حسابنا"), percent or fixed
+  amount, manager PIN above 10 percent of the line or the order, audited either way. A refund
+  does not re-open a discount.
+- **Reports** cover sales by day, product mix, payment mix, stock usage (from the inventory
+  ledger) and shift history, each with CSV export.
+- **Payment providers**: only the counter adapter exists. `src/server/payments/provider.ts`
+  defines the interface and a registry, and `GET /api/payments/providers` lists what the
+  build can settle. Adding an online provider is code plus a business decision; nothing
+  outside the counter path is wired to it yet.
+- **Receipts** print the order-level discount and any per-item discount on its own line under
+  the item, so a struck-down line is explained on the paper, not just on screen. The same
+  lines go to the ESC/POS path.
+- **Printing** has two separate paths. The default is the browser printing a styled page at
+  58 mm or 80 mm. The optional hardware path is `GET /api/orders/[id]/receipt/escpos`, which
+  returns ESC/POS bytes for a local print agent; it is a download rather than a device write
+  because a serverless function cannot own a printer. The bytes are UTF-8, so Arabic needs a
+  printer with a suitable code page or a transliteration step - neither is built.
+- **Offline** queues orders and replays them with the same idempotency key, proven in a real
+  browser. It cannot know current stock or prices until it syncs; the waiter sees the queue
+  badge and a per-order result.
+- **Menu images**: local files under `/public` work today (two demo products use them) and
+  remote hosts come from `MENU_IMAGE_HOSTS`; the same variable drives both
+  `images.remotePatterns` and the CSP `img-src`, so a host cannot render-block itself. It is
+  read when `next.config.ts` is evaluated, which is build time, so it must be set in the build
+  environment (Vercel project env vars), not only at runtime.
+- **Transient database failures**: every read entry point retries up to 3 times with
+  exponential backoff and full jitter - menu, orders, branches, reports, inventory, audit,
+  tables, the open shift and the people directory - then returns `DATABASE_UNAVAILABLE`
+  (503, retryable). Any request that still hits a dead connection, including the session
+  lookup, maps to the same 503. Writes never retry through this path; they rely on
+  idempotency keys.
+- **When a screen fails** it shows a plain bilingual boundary with a retry and a reference
+  number, not a stack trace. That covers the server-side failures; a browser that loses the
+  network entirely still shows the offline queue behaviour instead.
+- **Cross-site requests**: the session cookie is `HttpOnly`/`SameSite=Lax`/`Secure` in
+  production and every mutation passes an `Origin` check in the shared route wrapper. Requests
+  without an `Origin` header are allowed by design, so a compromised browser extension or a
+  leaked cookie is still a session; the guard is not a substitute for protecting the token.
+- **Manager approval** checks the PIN against branch managers only. Per-action approvals live
+  in the audit log rather than their own table.
+- **Recipe modifiers are additive** (an extra shot adds coffee); a swap model (oat milk
+  replacing dairy) would need signed recipe quantities.
+- **People**: search, role and branch changes, password and PIN reset all work from the UI.
+  There is no bulk import and no per-person activity view.

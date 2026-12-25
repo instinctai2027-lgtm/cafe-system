@@ -1,0 +1,33 @@
+import { getDb } from '@/db';
+import { requireActorFromRequest } from '@/server/auth/actor';
+import { createPerson, listUserDirectory } from '@/server/services/users-admin';
+import { jsonOk, parseBody, readJson, route } from '@/server/http/api';
+import { z } from 'zod';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+const createSchema = z
+  .object({
+    email: z.string().email(),
+    fullName: z.string().min(2),
+    password: z.string().min(10),
+    roleCode: z.enum(['BRANCH_MANAGER', 'CASHIER', 'WAITER', 'BARISTA']),
+    branchId: z.string().uuid().nullable(),
+    pin: z.string().regex(/^\d{4,6}$/).nullable().optional(),
+  })
+  .strict();
+
+export const GET = route(async (request: Request) => {
+  const db = getDb();
+  const actor = await requireActorFromRequest(db, request);
+  return jsonOk({ people: await listUserDirectory(db, { actor }) });
+});
+
+export const POST = route(async (request: Request) => {
+  const input = parseBody(createSchema, await readJson(request));
+  const db = getDb();
+  const actor = await requireActorFromRequest(db, request);
+  const result = await createPerson(db, { actor, ...input, pin: input.pin ?? null });
+  return jsonOk(result, { status: 201 });
+});

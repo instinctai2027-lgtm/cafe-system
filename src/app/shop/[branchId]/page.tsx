@@ -1,0 +1,96 @@
+import Link from 'next/link';
+import { eq } from 'drizzle-orm';
+import { getDb } from '@/db';
+import { branches } from '@/db/schema';
+import { getBranchMenu } from '@/server/services/menu';
+import { getLocale } from '@/lib/i18n/server';
+import { translate } from '@/lib/i18n/dictionary';
+import { formatMoney } from '@/lib/ui/format';
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * The customer site's menu.
+ *
+ * The branch is in the address on purpose: the branch is what identifies the
+ * organisation, so the site never has to guess which cafe a visitor means, and one
+ * cafe can never be shown another's menu by editing a query string.
+ *
+ * Everything on this page is public and read-only - the menu, the prices, and how
+ * this branch serves (counter pickup or waiter). Ordering, accounts and the wallet
+ * come next and hang off this shell.
+ */
+export default async function ShopBranchPage({ params }: { params: Promise<{ branchId: string }> }) {
+  const { branchId } = await params;
+  const locale = await getLocale();
+  const t = (key: Parameters<typeof translate>[1], values?: Record<string, string | number>) =>
+    translate(locale, key, values);
+  const db = getDb();
+
+  const rows = await db
+    .select({
+      id: branches.id,
+      tenantId: branches.tenantId,
+      name: branches.name,
+      currency: branches.currency,
+      serviceMode: branches.serviceMode,
+      isActive: branches.isActive,
+    })
+    .from(branches)
+    .where(eq(branches.id, branchId))
+    .limit(1);
+  const branch = rows[0];
+
+  if (!branch || !branch.isActive) {
+    return (
+      <main className="mx-auto max-w-md px-6 py-16 text-center">
+        <h1 className="text-lg font-semibold">{t('shop.closed')}</h1>
+        <p className="mt-2 text-sm text-neutral-500">{t('shop.closedBody')}</p>
+      </main>
+    );
+  }
+
+  const menu = await getBranchMenu(db, { tenantId: branch.tenantId, branchId: branch.id });
+
+  return (
+    <main className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-8">
+      <header className="flex flex-col gap-1">
+        <h1 className="text-2xl font-semibold">{branch.name}</h1>
+        <p className="text-sm text-neutral-500">
+          {branch.serviceMode === 'SELF_SERVICE' ? t('shop.selfService') : t('shop.waiterService')}
+        </p>
+      </header>
+
+      {menu.categories.map((category) => (
+        <section key={category.id} className="flex flex-col gap-2">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">
+            {locale === 'ar' ? (category.nameAr ?? category.name) : category.name}
+          </h2>
+          <ul className="flex flex-col divide-y divide-neutral-100 rounded-xl border border-neutral-200 bg-white">
+            {category.products.map((product) => (
+              <li key={product.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                <div className="flex flex-col">
+                  <span className="text-sm font-medium">
+                    {locale === 'ar' ? (product.nameAr ?? product.name) : product.name}
+                  </span>
+                  {!product.isAvailable || product.is86 ? (
+                    <span className="text-xs text-amber-700">{t('shop.unavailable')}</span>
+                  ) : null}
+                </div>
+                <span className="text-sm font-semibold">
+                  {formatMoney(product.priceMinor, branch.currency)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+
+      <p className="text-center text-xs text-neutral-500">
+        <Link href={`/order/table`} className="underline">
+          {t('shop.orderAtTable')}
+        </Link>
+      </p>
+    </main>
+  );
+}

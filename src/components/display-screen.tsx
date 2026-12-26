@@ -242,11 +242,18 @@ export function DisplayScreen({
 
   if (order.status === 'PAID' || order.status === 'SERVED') {
     return (
-      <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-neutral-950 p-10 text-center text-white">
-        <h1 className="text-6xl font-bold">{t('display.thanks')}</h1>
-        <p className="text-3xl text-emerald-400">{t('display.paid')}</p>
-        <p className="text-xl text-neutral-400">{t('display.thanksLine')}</p>
-        <p className="mt-8 text-sm text-neutral-600">
+      <main className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-neutral-950 p-10 text-center text-white">
+        {/* The number is the point of this screen: it is what the customer came
+            to collect, so it is the largest thing on the glass, exactly as on the
+            printed receipt. */}
+        <p className="text-sm uppercase tracking-[0.4em] text-neutral-500">{t('display.orderNumber')}</p>
+        <p className="text-[9rem] font-black leading-none tabular-nums">
+          <bdi>{order.orderNumber}</bdi>
+        </p>
+        <h1 className="mt-2 text-5xl font-bold">{t('display.thanks')}</h1>
+        <p className="text-2xl text-emerald-400">{t('display.paid')}</p>
+        <p className="text-lg text-neutral-400">{t('display.thanksLine')}</p>
+        <p className="mt-6 text-sm text-neutral-600">
           {view.branchName || branchName} · {view.cashierName || cashierName || ''}
         </p>
       </main>

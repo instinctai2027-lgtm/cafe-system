@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic';
  * Money on the roll without the currency repeated on every line.
  *
  * A thermal receipt reads better with bare numbers: the currency is stated once,
- * next to the total, instead of six times down the column.
+ * beside the total, instead of six times down the column.
  */
 function money(amountMinor: number): string {
   return new Intl.NumberFormat('en-EG', {
@@ -38,10 +38,10 @@ const METHOD_LABEL: Record<string, string> = {
  * rather than for the screen - one 80 mm column, black on white, and nothing that
  * depends on colour to be read.
  *
- * The order number is the largest thing on the paper on purpose. It is what the
- * barista calls out and what the customer looks for across the counter, so it is
- * sized to be read from a distance, with the total repeated in a solid block
- * underneath for the moment somebody checks the bill.
+ * The design is quiet on purpose: a hairline frame around the cafe's name, room
+ * between the lines, and a single heavy rule above the total. The order number
+ * sits at the top right, sized to be found without shouting, because the paper is
+ * handed over and read rather than looked for across a room.
  */
 export default async function ReceiptPage({ params }: { params: Promise<{ orderId: string }> }) {
   const { orderId } = await params;
@@ -50,12 +50,13 @@ export default async function ReceiptPage({ params }: { params: Promise<{ orderI
   const order = await getOrderForActor(db, { actor, orderId });
 
   const contextRows = await db
-    .select({ cafeName: organizations.name, branchName: branches.name })
+    .select({ cafeName: organizations.name, cafeSlug: organizations.slug, logo: organizations.logoDataUrl, branchName: branches.name })
     .from(branches)
     .innerJoin(organizations, eq(organizations.id, branches.tenantId))
     .where(and(eq(branches.id, order.branchId), eq(branches.tenantId, order.tenantId)))
     .limit(1);
   const context = contextRows[0];
+
   // Read one at a time and only when the id exists: a missing cashier or table is
   // ordinary on a takeaway order, and an empty string is not a uuid to match on.
   const cashierRows = order.createdByUserId
@@ -71,22 +72,19 @@ export default async function ReceiptPage({ params }: { params: Promise<{ orderI
   const table = tableRows[0];
 
   const paidRows = await db
-    .select({ method: payments.method, amountMinor: payments.amountMinor })
+    .select({ method: payments.method })
     .from(payments)
     .where(and(eq(payments.orderId, order.id), eq(payments.status, 'COMPLETED')))
     .orderBy(desc(payments.createdAt))
     .limit(1);
   const paid = paidRows[0];
 
-  // The QR points at the table's own order page, which is the one page a customer
-  // can open without an account. Without a table there is nothing honest to
-  // encode, so the receipt simply has no code.
-  const headerRows = await headers();
-  const host = headerRows.get('x-forwarded-host') ?? headerRows.get('host') ?? '';
-  const proto = headerRows.get('x-forwarded-proto') ?? 'https';
   // A table receipt opens that table's own order page. A takeaway receipt has no
   // table, so it opens the branch's public page instead - every receipt carries a
   // code the customer can actually use.
+  const headerRows = await headers();
+  const host = headerRows.get('x-forwarded-host') ?? headerRows.get('host') ?? '';
+  const proto = headerRows.get('x-forwarded-proto') ?? 'https';
   const qrPath = table?.qrToken ? `/order/${table.qrToken}` : `/shop/${order.branchId}`;
   const qrTarget = host ? `${proto}://${host}${qrPath}` : null;
   const qrDataUrl = qrTarget
@@ -100,66 +98,58 @@ export default async function ReceiptPage({ params }: { params: Promise<{ orderI
     order.serviceType === 'DINE_IN'
       ? `صالة${table?.tableNumber ? ` · ترابيزة ${table.tableNumber}` : ''}`
       : 'تيك أواي';
+  const latinName = (context?.cafeSlug ?? '').replace(/[-_]+/g, ' ').toUpperCase();
 
   return (
     <main className="receipt mx-auto w-[76mm] bg-white p-[3mm] text-black">
       <PrintOnLoad />
       <style>{`
-        .receipt-line { display: flex; align-items: baseline; gap: 6px; }
-        .receipt-line .lead { flex: 1; border-bottom: 1px dotted #000; transform: translateY(-3px); min-width: 6px; }
         .receipt-num { font-variant-numeric: tabular-nums; letter-spacing: .2px; }
+        .receipt-frame { border: 1px solid #000; }
+        .receipt-hair { border-top: 1px solid #000; opacity: .35; }
         @media print {
           .receipt { width: 76mm; }
-          .receipt-band { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         }
       `}</style>
 
-      <header className="text-center">
-        <h1 className="text-[15px] font-bold">{context?.cafeName ?? ''}</h1>
-        <p className="mt-1 text-[7px] tracking-[2px]">إيصال شراء</p>
-        <p className="mt-1 text-[8px]">{context?.branchName ?? ''}</p>
+      <header className="receipt-frame px-[3mm] pb-[3mm] pt-[4mm] text-center">
+        {context?.logo ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={context.logo} alt="" className="mx-auto mb-[2mm] h-[12mm] w-auto" />
+        ) : null}
+        <h1 className="text-[13px] font-medium tracking-[3px]">{context?.cafeName ?? ''}</h1>
+        {latinName ? <p className="mt-[2mm] text-[7px] tracking-[5px]">{latinName}</p> : null}
+        <p className="mt-[3mm] text-[7px] tracking-[1px]">{context?.branchName ?? ''}</p>
       </header>
 
-      <div className="mt-3 border-t border-black pt-0" />
-
-      <section className="mt-4 text-center">
-        <p className="text-[7px] tracking-[3px]">رقم الطلب</p>
-        <p className="receipt-num text-[64px] font-black leading-none tracking-[-2px]">{order.orderNumber}</p>
-      </section>
-
-      <div className="mt-4 border-t border-black" />
-      <section className="mt-2.5 text-[8px] leading-[1.6]">
-        <div className="flex justify-between gap-2">
-          <span>التاريخ</span>
-          <span className="receipt-num">
-            {date} · {time}
-          </span>
+      <section className="mt-[4mm] flex items-end justify-between gap-3">
+        <div>
+          <p className="text-[7px] tracking-[2px]">رقم الطلب</p>
+          <p className="receipt-num mt-[1mm] text-[30px] leading-none">{order.orderNumber}</p>
         </div>
-        <div className="flex justify-between gap-2">
-          <span>الكاشير</span>
-          <span>{cashierRows[0]?.name ?? '—'}</span>
-        </div>
-        <div className="flex justify-between gap-2">
-          <span>نوع الطلب</span>
-          <span>{serviceLabel}</span>
+        <div className="text-left text-[7px] leading-[1.9]">
+          <p className="receipt-num">{date}</p>
+          <p>
+            <span className="receipt-num">{time}</span> · {cashierRows[0]?.name ?? '—'}
+          </p>
+          <p>{serviceLabel}</p>
         </div>
       </section>
 
-      <div className="mt-3 border-t border-black" />
-      <p className="mb-1 mt-1 text-[7px] font-bold tracking-[1.5px]">الأصناف</p>
-      <ul className="text-[8px]">
+      <div className="receipt-hair mt-[4mm]" />
+
+      <ul className="mt-[3mm] text-[8px]">
         {order.items.map((item) => (
-          <li key={item.id} className="mt-2.5">
-            <div className="receipt-line">
-              <span className="whitespace-nowrap">
+          <li key={item.id} className="mt-[2.5mm]">
+            <div className="flex items-baseline justify-between gap-3">
+              <span>
                 {item.productNameAr ?? item.productName}{' '}
-                <span className="receipt-num text-[7.5px]">×{item.quantity}</span>
+                <span className="receipt-num text-[7.5px] opacity-70">×{item.quantity}</span>
               </span>
-              <span className="lead" />
               <span className="receipt-num">{money(item.lineTotalMinor)}</span>
             </div>
             {item.modifiers.length > 0 ? (
-              <p className="mt-px text-[7px] opacity-75">
+              <p className="mt-px text-[7px] opacity-70">
                 {item.modifiers.map((modifier) => modifier.name).join(' · ')}
               </p>
             ) : null}
@@ -167,8 +157,9 @@ export default async function ReceiptPage({ params }: { params: Promise<{ orderI
         ))}
       </ul>
 
-      <div className="mb-2 mt-3 border-t border-black opacity-30" />
-      <section className="text-[8px] leading-[1.7]">
+      <div className="receipt-hair mt-[4mm]" />
+
+      <section className="mt-[3mm] text-[8px] leading-[2]">
         <div className="flex justify-between">
           <span>المجموع</span>
           <span className="receipt-num">{money(order.subtotalMinor)}</span>
@@ -193,32 +184,32 @@ export default async function ReceiptPage({ params }: { params: Promise<{ orderI
         ) : null}
       </section>
 
-      <div className="receipt-band mt-2 flex items-baseline justify-between gap-2 bg-black px-3 py-2.5 text-white">
-        <span className="text-[12px] font-bold">الإجمالي</span>
-        <span className="receipt-num text-[16px] font-bold">
-          {money(order.totalMinor)} <span className="text-[9px] font-bold">{order.currency}</span>
+      <div className="mt-[3mm] border-t border-black" />
+      <div className="mt-[2mm] flex items-baseline justify-between gap-3">
+        <span className="text-[11px] tracking-[1px]">الإجمالي</span>
+        <span className="receipt-num text-[18px]">
+          {money(order.totalMinor)} <span className="text-[9px]">{order.currency}</span>
         </span>
       </div>
 
-      <div className="mt-2.5 flex justify-between gap-2 text-[8px]">
+      <div className="mt-[3mm] flex justify-between gap-3 text-[7px]">
         <span>طريقة الدفع</span>
-        <span className="font-bold">
-          {paid ? `${METHOD_LABEL[paid.method] ?? paid.method} · مدفوع` : 'غير مدفوع'}
-        </span>
+        <span>{paid ? `${METHOD_LABEL[paid.method] ?? paid.method} · مدفوع` : 'غير مدفوع'}</span>
       </div>
 
       {qrDataUrl ? (
-        <div className="mt-4 text-center">
+        <div className="mt-[5mm] text-center">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={qrDataUrl} alt="" className="mx-auto h-[34mm] w-[34mm]" />
-          <p className="mt-1.5 text-[7px]">{table?.qrToken ? 'امسح لمتابعة طلبك' : 'امسح لقائمة الفرع'}</p>
+          <p className="mt-[1.5mm] text-[7px]">
+            {table?.qrToken ? 'امسح لمتابعة الطلب' : 'امسح لقائمة الفرع'}
+          </p>
         </div>
       ) : null}
 
-      <footer className="mt-5 text-center">
-        <p className="text-[11px] font-bold">شكرًا لزيارتك</p>
-        <p className="mt-0.5 text-[7px]">نتشرف بعودتك</p>
-        <p className="receipt-num mt-3 text-[7px] tracking-[1px]">ORDER {order.orderNumber}</p>
+      <footer className="mt-[5mm] text-center">
+        <p className="text-[10px] tracking-[1px]">شكرًا لزيارتك</p>
+        <p className="receipt-num mt-[4mm] text-[7px] tracking-[1px]">ORDER {order.orderNumber}</p>
       </footer>
     </main>
   );

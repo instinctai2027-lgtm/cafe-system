@@ -37,6 +37,13 @@ export interface ApplyDiscountInput {
    * authorised this exact discount when they created the code.
    */
   readonly code?: string;
+  /**
+   * The value came out of the customer's own points balance, not out of the
+   * branch's pocket. It is still recorded as an order discount - one place says
+   * what the customer did not pay - but it is not a cashier grant, so it does
+   * not need a manager PIN however large it is.
+   */
+  readonly authorisedByPoints?: boolean;
   readonly meta?: { ip?: string | null; userAgent?: string | null };
 }
 
@@ -127,7 +134,7 @@ export async function applyOrderDiscount(db: Database, input: ApplyDiscountInput
     }
 
     const shareBp = basisPointsOf(order.subtotalMinor, appliedMinor);
-    if (!codeRow && shareBp > MANAGER_APPROVAL_THRESHOLD_BP) {
+    if (!codeRow && !input.authorisedByPoints && shareBp > MANAGER_APPROVAL_THRESHOLD_BP) {
       if (!input.managerPin) {
         throw errors.managerApprovalRequired(
           'A discount this large needs a manager PIN.',

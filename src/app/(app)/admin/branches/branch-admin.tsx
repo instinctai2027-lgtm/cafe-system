@@ -22,6 +22,7 @@ type Branch = {
   isActive: boolean;
   loyaltyPointsPerUnit: number;
   loyaltyMaxRedeemBp: number;
+  loyaltyPointValueMinor: number;
 };
 
 type Translate = (key: Parameters<typeof translate>[1]) => string;
@@ -131,6 +132,7 @@ export function BranchSettings({ locale, branch }: { locale: Locale; branch: Bra
     receiptFooter: branch.receiptFooter ?? '',
     loyaltyPoints: String(branch.loyaltyPointsPerUnit),
     loyaltyMaxPercent: percent(branch.loyaltyMaxRedeemBp),
+    pointValue: (branch.loyaltyPointValueMinor / 100).toFixed(2),
   });
 
   return (
@@ -152,6 +154,7 @@ export function BranchSettings({ locale, branch }: { locale: Locale; branch: Bra
             receiptFooter: form.receiptFooter || null,
             loyaltyPointsPerUnit: Math.max(0, Math.round(Number(form.loyaltyPoints) || 0)),
             loyaltyMaxRedeemBp: Math.round(Number(form.loyaltyMaxPercent) * 100),
+            loyaltyPointValueMinor: Math.round(Number(form.pointValue) * 100),
           }, t);
           setMessage(error ?? t('users.saved'));
           if (!error) router.refresh();
@@ -257,6 +260,15 @@ export function BranchSettings({ locale, branch }: { locale: Locale; branch: Bra
           inputMode="decimal"
           value={form.loyaltyMaxPercent}
           onChange={(event) => setForm({ ...form, loyaltyMaxPercent: event.target.value })}
+        />
+      </label>
+      <label className="flex flex-col gap-1 text-xs">
+        <span className="text-neutral-500">{t('branches.pointValue')}</span>
+        <input
+          className="w-24 rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+          inputMode="decimal"
+          value={form.pointValue}
+          onChange={(event) => setForm({ ...form, pointValue: event.target.value })}
         />
       </label>
       <button

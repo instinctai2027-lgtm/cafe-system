@@ -22,6 +22,7 @@ const patchSchema = z
     serviceMode: z.enum(['WAITER_SERVICE', 'SELF_SERVICE']).optional(),
     loyaltyPointsPerUnit: z.number().int().min(0).max(10_000).optional(),
     loyaltyMaxRedeemBp: z.number().int().min(0).max(10_000).optional(),
+    loyaltyPointValueMinor: z.number().int().min(0).max(100_000).optional(),
   })
   .strict();
 

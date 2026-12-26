@@ -232,6 +232,11 @@ export const branches = pgTable(
      */
     loyaltyPointsPerUnit: integer('loyalty_points_per_unit').notNull().default(0),
     loyaltyMaxRedeemBp: integer('loyalty_max_redeem_bp').notNull().default(0),
+    /**
+     * What one point is worth when a customer spends it, in minor units. Zero
+     * means the branch has not decided yet, and the till will not offer points.
+     */
+    loyaltyPointValueMinor: integer('loyalty_point_value_minor').notNull().default(0),
     isActive: boolean('is_active').notNull().default(true),
     /**
      * Existing branches keep the waiter workflow they already run, so the default

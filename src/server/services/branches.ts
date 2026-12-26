@@ -21,6 +21,7 @@ export interface BranchView {
   readonly serviceMode: 'WAITER_SERVICE' | 'SELF_SERVICE';
   readonly loyaltyPointsPerUnit: number;
   readonly loyaltyMaxRedeemBp: number;
+  readonly loyaltyPointValueMinor: number;
 }
 
 export async function listBranchesForActor(db: Db, actor: SessionActor): Promise<BranchView[]> {
@@ -64,6 +65,7 @@ function toView(row: typeof branches.$inferSelect): BranchView {
     receiptFooter: row.receiptFooter,
     loyaltyPointsPerUnit: row.loyaltyPointsPerUnit,
     loyaltyMaxRedeemBp: row.loyaltyMaxRedeemBp,
+    loyaltyPointValueMinor: row.loyaltyPointValueMinor,
   };
 }
 
@@ -226,6 +228,8 @@ export interface UpdateBranchInput {
   readonly loyaltyPointsPerUnit?: number;
   /** The share of an order's value that points may cover, in basis points. */
   readonly loyaltyMaxRedeemBp?: number;
+  /** What one point is worth when spent, in minor units. */
+  readonly loyaltyPointValueMinor?: number;
 }
 
 export async function updateBranchSettings(db: Database, input: UpdateBranchInput): Promise<BranchView> {
@@ -240,7 +244,11 @@ export async function updateBranchSettings(db: Database, input: UpdateBranchInpu
   }
   // Points decide what a customer's order is worth, so they carry the same weight
   // as the tax and service rates: the owner sets them, a manager does not.
-  if (input.loyaltyPointsPerUnit !== undefined || input.loyaltyMaxRedeemBp !== undefined) {
+  if (
+    input.loyaltyPointsPerUnit !== undefined ||
+    input.loyaltyMaxRedeemBp !== undefined ||
+    input.loyaltyPointValueMinor !== undefined
+  ) {
     assertCan(input.actor, 'branch:rates', input.branchId);
     if (input.loyaltyPointsPerUnit !== undefined && (input.loyaltyPointsPerUnit < 0 || input.loyaltyPointsPerUnit > 10_000)) {
       throw errors.validation('Points per unit must be between 0 and 10000.');
@@ -278,6 +286,9 @@ export async function updateBranchSettings(db: Database, input: UpdateBranchInpu
       patch.loyaltyPointsPerUnit = changes.loyaltyPointsPerUnit;
     }
     if (changes.loyaltyMaxRedeemBp !== undefined) patch.loyaltyMaxRedeemBp = changes.loyaltyMaxRedeemBp;
+    if (changes.loyaltyPointValueMinor !== undefined) {
+      patch.loyaltyPointValueMinor = changes.loyaltyPointValueMinor;
+    }
 
     const updated = await tx
       .update(branches)

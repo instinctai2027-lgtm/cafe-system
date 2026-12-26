@@ -1,0 +1,1 @@
+ALTER TABLE "branches" ADD COLUMN "loyalty_point_value_minor" integer DEFAULT 0 NOT NULL;

@@ -1,0 +1,316 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+
+import { OrderComposer, type ComposerCategory, type SubmitPayload } from '@/components/order-composer';
+import { FullscreenToggle } from '@/components/fullscreen-toggle';
+import { apiFetch } from '@/lib/ui/api';
+import { useI18n } from '@/lib/i18n/client';
+import { errorMessage } from '@/lib/ui/error-message';
+import { formatMoney } from '@/lib/ui/format';
+import { CustomerBar, type CustomerSummary } from './customer-bar';
+import { MyScreen } from './my-screen';
+
+type Method = 'CASH' | 'CARD' | 'EWALLET' | 'INSTAPAY' | 'WALLET';
+
+const METHODS: Method[] = ['CASH', 'CARD', 'EWALLET', 'INSTAPAY', 'WALLET'];
+
+export interface PosOrderLine {
+  id: string;
+  orderNumber: number;
+  status: string;
+  totalMinor: number;
+  currency: string;
+  placedAt: string;
+  customerName: string | null;
+}
+
+/**
+ * The till.
+ *
+ * One screen does the whole counter sale: the menu on one side, and on the other
+ * the customer, the way they are paying, any code or points, and the send button.
+ * There is no separate "new order" step - opening the cashier screen is starting
+ * an order - and once an order is paid the screen goes back to the menu by itself
+ * so the next customer starts on a clean till.
+ */
+export function PosScreen({
+  branches,
+  branchId,
+  currency,
+  taxRateBp,
+  serviceChargeBp,
+  categories,
+  initialOrders,
+  onlineOrders,
+  shiftId,
+  canDiscount,
+  pointValueMinor,
+  maxRedeemBp,
+}: {
+  branches: { id: string; name: string }[];
+  branchId: string;
+  currency: string;
+  taxRateBp: number;
+  serviceChargeBp: number;
+  categories: ComposerCategory[];
+  initialOrders: PosOrderLine[];
+  onlineOrders: PosOrderLine[];
+  shiftId: string | null;
+  canDiscount: boolean;
+  pointValueMinor: number;
+  maxRedeemBp: number;
+}) {
+  const { t } = useI18n();
+  const router = useRouter();
+  const [tab, setTab] = useState<'TILL' | 'ONLINE'>('TILL');
+  const [customer, setCustomer] = useState<CustomerSummary | null>(null);
+  const [method, setMethod] = useState<Method | null>(null);
+  const [code, setCode] = useState('');
+  const [usePoints, setUsePoints] = useState(false);
+  const [draft, setDraft] = useState({ lineCount: 0, totalMinor: 0 });
+  const [notice, setNotice] = useState<{ tone: 'ok' | 'warn' | 'error'; text: string } | null>(null);
+
+  // A finished sale leaves the till clean: no customer, no method, no code.
+  useEffect(() => {
+    if (draft.lineCount === 0 && notice?.tone === 'ok') {
+      setCustomer(null);
+      setMethod(null);
+      setCode('');
+      setUsePoints(false);
+    }
+  }, [draft.lineCount, notice]);
+
+  function resetPanel() {
+    setCustomer(null);
+    setMethod(null);
+    setCode('');
+    setUsePoints(false);
+  }
+
+  async function submit(payload: SubmitPayload) {
+    if (!customer) {
+      setNotice({ tone: 'error', text: t('customer.required') });
+      throw new Error(t('customer.required'));
+    }
+    if (!method) {
+      setNotice({ tone: 'error', text: t('cashier.choosePayment') });
+      throw new Error(t('cashier.choosePayment'));
+    }
+
+    setNotice(null);
+    const created = await apiFetch<{ order: { id: string; orderNumber: number; totalMinor: number } }>(
+      '/api/orders',
+      {
+        method: 'POST',
+        headers: { 'idempotency-key': crypto.randomUUID() },
+        body: JSON.stringify({
+          ...payload,
+          branchId,
+          source: 'POS',
+          status: 'SUBMITTED',
+          customerId: customer.id,
+        }),
+      },
+    );
+
+    let dueMinor = created.order.totalMinor;
+
+    if (code.trim()) {
+      const discounted = await apiFetch<{ order: { totalMinor: number } }>(
+        `/api/orders/${created.order.id}/discount`,
+        { method: 'POST', body: JSON.stringify({ code: code.trim() }) },
+      );
+      dueMinor = discounted.order.totalMinor;
+    }
+
+    if (usePoints) {
+      const redeemed = await apiFetch<{ appliedMinor: number; dueMinor: number }>(
+        `/api/orders/${created.order.id}/points`,
+        { method: 'POST', body: JSON.stringify({}) },
+      );
+      dueMinor = redeemed.dueMinor;
+    }
+
+    // The customer screen shows the cashier's own wallet or InstaPay details while
+    // the payment is being taken, so the person can send the money themselves.
+    void apiFetch('/api/display/publish', {
+      method: 'POST',
+      body: JSON.stringify({ branchId, orderId: created.order.id, paymentMode: method }),
+    }).catch(() => {});
+
+    await apiFetch(`/api/orders/${created.order.id}/payments`, {
+      method: 'POST',
+      headers: { 'idempotency-key': crypto.randomUUID() },
+      body: JSON.stringify({
+        method,
+        amountMinor: dueMinor,
+        shiftId: shiftId ?? null,
+      }),
+    });
+
+    setNotice({ tone: 'ok', text: t('cashier.orderPaid', { number: created.order.orderNumber }) });
+    resetPanel();
+    router.refresh();
+    return { status: 'sent' as const, message: t('cashier.orderPaid', { number: created.order.orderNumber }) };
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-xl font-semibold">{t('cashier.title')}</h1>
+          <FullscreenToggle className="text-neutral-500" />
+          <MyScreen />
+          {branches.length > 1 ? (
+            <div className="flex flex-wrap gap-1">
+              {branches.map((branch) => (
+                <Link
+                  key={branch.id}
+                  href={`/cashier?branch=${branch.id}`}
+                  className={`rounded-lg border px-3 py-2 text-sm ${
+                    branch.id === branchId
+                      ? 'border-neutral-900 bg-neutral-900 text-white'
+                      : 'border-neutral-300 text-neutral-700'
+                  }`}
+                >
+                  {branch.name}
+                </Link>
+              ))}
+            </div>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex rounded-lg border border-neutral-300 p-1">
+            <button
+              type="button"
+              onClick={() => setTab('TILL')}
+              className={`rounded-md px-3 py-2 text-sm font-medium ${
+                tab === 'TILL' ? 'bg-neutral-900 text-white' : 'text-neutral-600'
+              }`}
+            >
+              {t('cashier.tabTill')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('ONLINE')}
+              className={`rounded-md px-3 py-2 text-sm font-medium ${
+                tab === 'ONLINE' ? 'bg-neutral-900 text-white' : 'text-neutral-600'
+              }`}
+            >
+              {t('cashier.tabOnline')} · {onlineOrders.length}
+            </button>
+          </div>
+          {!shiftId ? <span className="text-xs text-amber-700">{t('cashier.noShift')}</span> : null}
+        </div>
+      </div>
+
+      {notice ? (
+        <p
+          className={`rounded-lg px-3 py-2 text-sm ${
+            notice.tone === 'ok'
+              ? 'bg-emerald-50 text-emerald-900'
+              : notice.tone === 'warn'
+                ? 'bg-amber-50 text-amber-900'
+                : 'bg-red-50 text-red-700'
+          }`}
+        >
+          {notice.text}
+        </p>
+      ) : null}
+
+      {tab === 'ONLINE' ? (
+        <OnlineOrders orders={onlineOrders} currency={currency} />
+      ) : (
+        <OrderComposer
+          categories={categories}
+          currency={currency}
+          taxRateBp={taxRateBp}
+          serviceChargeBp={serviceChargeBp}
+          serviceTypes={['TAKEAWAY']}
+          showImages={false}
+          submitLabel={t('cashier.sendOrder')}
+          onSubmit={submit}
+          onDraftChange={setDraft}
+          panelTop={
+            <div className="flex flex-col gap-3 border-b border-neutral-100 pb-3">
+              <CustomerBar value={customer} onChange={setCustomer} />
+
+              <div>
+                <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                  {t('cashier.payment')}
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {METHODS.map((entry) => (
+                    <button
+                      key={entry}
+                      type="button"
+                      onClick={() => setMethod(entry)}
+                      className={`rounded-lg border px-3 py-2.5 text-sm font-medium ${
+                        method === entry
+                          ? 'border-neutral-900 bg-neutral-900 text-white'
+                          : 'border-neutral-300 text-neutral-700'
+                      }`}
+                    >
+                      {t(`payment.${entry}` as Parameters<typeof t>[0])}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <label className="flex flex-col gap-1 text-xs">
+                <span className="text-neutral-500">{t('cashier.discountCode')}</span>
+                <input
+                  className="rounded-md border border-neutral-300 px-2 py-2 text-sm"
+                  value={code}
+                  onChange={(event) => setCode(event.target.value)}
+                  placeholder={canDiscount ? t('cashier.discountHint') : t('cashier.discountLocked')}
+                  disabled={!canDiscount}
+                />
+              </label>
+
+              {pointValueMinor > 0 && maxRedeemBp > 0 ? (
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4"
+                    checked={usePoints}
+                    onChange={(event) => setUsePoints(event.target.checked)}
+                  />
+                  <span>{t('cashier.usePoints')}</span>
+                </label>
+              ) : null}
+
+              <p className="text-xs text-neutral-500">
+                {t('cashier.due')} <bdi>{formatMoney(draft.totalMinor, currency)}</bdi>
+              </p>
+            </div>
+          }
+        />
+      )}
+    </div>
+  );
+}
+
+function OnlineOrders({ orders, currency }: { orders: PosOrderLine[]; currency: string }) {
+  const { t } = useI18n();
+  if (orders.length === 0) {
+    return <p className="rounded-xl border border-neutral-200 bg-white p-6 text-sm text-neutral-500">{t('cashier.noOnline')}</p>;
+  }
+  return (
+    <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+      {orders.map((order) => (
+        <li key={order.id} className="rounded-xl border border-neutral-200 bg-white p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm font-semibold">#{order.orderNumber}</span>
+            <span className="text-xs text-neutral-500">{order.status}</span>
+          </div>
+          <p className="mt-1 text-sm text-neutral-600">{order.customerName ?? '-'}</p>
+          <p className="text-sm font-medium">{formatMoney(order.totalMinor, currency)}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}

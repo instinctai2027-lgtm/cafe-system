@@ -80,6 +80,7 @@ export default async function BranchesPage() {
                   receiptFooter: branch.receiptFooter,
                   loyaltyPointsPerUnit: branch.loyaltyPointsPerUnit,
                   loyaltyMaxRedeemBp: branch.loyaltyMaxRedeemBp,
+                  loyaltyPointValueMinor: branch.loyaltyPointValueMinor,
                   isActive: branch.isActive,
                 }}
               />

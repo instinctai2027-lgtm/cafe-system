@@ -1,7 +1,7 @@
 'use client';
 
 import Image from 'next/image';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { applyBasisPoints } from '@/lib/money';
 import { formatMoney } from '@/lib/ui/format';
 import { apiFetch } from '@/lib/ui/api';
@@ -123,6 +123,14 @@ interface ComposerProps {
   onSubmit: (payload: SubmitPayload) => Promise<SubmitResult>;
   /** Staff screens pass their branch so the composer can offer a repeat; customer screens do not. */
   repeatBranchId?: string;
+  /**
+   * What the till puts above the cart: the customer, the payment method, the
+   * discount and the points. The composer owns the cart, so a screen that needs
+   * those to sit next to it passes them in rather than rebuilding the cart.
+   */
+  panelTop?: ReactNode;
+  /** Fires whenever the cart changes, so the panel can price what it is paying for. */
+  onDraftChange?: (draft: { lineCount: number; totalMinor: number }) => void;
 }
 
 export function OrderComposer({
@@ -137,6 +145,8 @@ export function OrderComposer({
   submitLabel,
   onSubmit,
   repeatBranchId,
+  panelTop,
+  onDraftChange,
 }: ComposerProps) {
   const { t, locale } = useI18n();
   const [activeCategory, setActiveCategory] = useState(categories[0]?.id ?? '');
@@ -168,6 +178,11 @@ export function OrderComposer({
   const serviceChargeMinor = applyBasisPoints(subtotalMinor, serviceChargeBp);
   const taxMinor = applyBasisPoints(subtotalMinor, taxRateBp);
   const totalMinor = subtotalMinor + serviceChargeMinor + taxMinor;
+
+  useEffect(() => {
+    onDraftChange?.({ lineCount: cart.length, totalMinor });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cart, totalMinor]);
 
   function addToCart(product: ComposerProduct, modifierIds: string[], quantity = 1) {
     const selected = product.modifierGroups
@@ -405,6 +420,7 @@ export function OrderComposer({
       </section>
 
       <aside className="flex flex-col gap-3 rounded-xl border border-neutral-200 bg-white p-4">
+        {panelTop}
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">{t('common.order')}</h2>
           <div className="flex items-center gap-4 whitespace-nowrap">

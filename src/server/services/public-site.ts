@@ -1,7 +1,7 @@
 import { and, asc, desc, eq } from 'drizzle-orm';
 
 import type { Db } from '@/db';
-import { branches, organizations } from '@/db/schema';
+import { branches, orders, organizations } from '@/db/schema';
 
 /**
  * Read models for the public customer site.
@@ -78,4 +78,29 @@ export async function listPublicBranches(db: Db, tenantId: string): Promise<Publ
     // Open branches first, then alphabetical, so a closed branch never sits at
     // the top of the list as if it were the recommended one.
     .orderBy(desc(branches.isActive), asc(branches.name));
+}
+
+/**
+ * Orders that are ready to be collected, for the pickup screen.
+ *
+ * Only the order number, the branch and how long it has been waiting: a screen
+ * on the wall of a cafe must never show a name, a phone number or an amount.
+ */
+export interface PickupOrder {
+  readonly orderNumber: number;
+  readonly readyAt: string | null;
+}
+
+export async function listPickupOrders(db: Db, branchId: string): Promise<PickupOrder[]> {
+  const rows = await db
+    .select({ orderNumber: orders.orderNumber, updatedAt: orders.updatedAt })
+    .from(orders)
+    .where(and(eq(orders.branchId, branchId), eq(orders.status, 'READY')))
+    .orderBy(asc(orders.updatedAt))
+    .limit(60);
+
+  return rows.map((row) => ({
+    orderNumber: row.orderNumber,
+    readyAt: row.updatedAt ? row.updatedAt.toISOString() : null,
+  }));
 }

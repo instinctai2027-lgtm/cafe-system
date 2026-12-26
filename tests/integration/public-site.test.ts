@@ -79,3 +79,57 @@ describe('public organisation page', () => {
     expect(firstClosed).toBeGreaterThan(lastOpen);
   });
 });
+
+describe('pickup display', () => {
+  it('lists only orders that are ready, and never a customer detail', async () => {
+    const { orders } = await import('@/db/schema');
+    const { listPickupOrders } = await import('@/server/services/public-site');
+
+    await db().insert(orders).values([
+      {
+        tenantId: SEED.org,
+        branchId: SEED.branchZayed,
+        orderNumber: 9001,
+        idempotencyKey: 'pickup-test-9001',
+        requestHash: 'pickup-test-hash-9001',
+        status: 'READY',
+        source: 'WEBSITE',
+        serviceType: 'TAKEAWAY',
+        currency: 'EGP',
+        subtotalMinor: 1000,
+        discountMinor: 0,
+        taxMinor: 0,
+        serviceChargeMinor: 0,
+        totalMinor: 1000,
+        customerName: 'Must Not Appear',
+        customerPhone: '+201000000009',
+      },
+      {
+        tenantId: SEED.org,
+        branchId: SEED.branchZayed,
+        orderNumber: 9002,
+        idempotencyKey: 'pickup-test-9002',
+        requestHash: 'pickup-test-hash-9002',
+        status: 'IN_PREP',
+        source: 'WEBSITE',
+        serviceType: 'TAKEAWAY',
+        currency: 'EGP',
+        subtotalMinor: 1000,
+        discountMinor: 0,
+        taxMinor: 0,
+        serviceChargeMinor: 0,
+        totalMinor: 1000,
+      },
+    ]);
+
+    const ready = await listPickupOrders(db(), SEED.branchZayed);
+    const numbers = ready.map((order) => order.orderNumber);
+    expect(numbers).toContain(9001);
+    expect(numbers).not.toContain(9002);
+
+    const serialised = JSON.stringify(ready);
+    expect(serialised).not.toContain('Must Not Appear');
+    expect(serialised).not.toContain('+201000000009');
+    expect(Object.keys(ready[0] ?? {})).toEqual(['orderNumber', 'readyAt']);
+  });
+});

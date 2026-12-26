@@ -225,6 +225,11 @@ paid service, a persistent worker or extra infrastructure.
 
 ## 7. Known limits / hardening left
 
+- **The pickup screen is a public page keyed by the branch's own token** (`/pickup/<kioskToken>`).
+  It shows order numbers that are `READY` and nothing else - no name, no phone, no amount - and it
+  refreshes itself every ten seconds until the real-time channel exists. A collected order leaves the
+  screen on the next refresh. It is a plain refresh, not a push: that is honest about what it is and
+  costs the database one small query per screen per ten seconds.
 - **Changes made straight in the database are recorded, not hidden.** The audit log is append-only
   and hash-chained, so history is never rewritten to cover a direct insert. Instead
   `writeSystemEvent` appends an entry (actor null, role SYSTEM, action

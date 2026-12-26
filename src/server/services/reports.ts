@@ -115,17 +115,41 @@ async function loadBranchReport(
      order by amount desc
   `)) as unknown as { rows: { method: string; amount: number }[] };
 
+  // A closed shift keeps the figures frozen at close. An open one has no stored
+  // expected cash, so it is computed here the same way the close will: the float,
+  // plus cash sales and deposits, minus expenses and withdrawals. This is the
+  // manager's view - the cashier counting the drawer is never shown it.
   const shifts = (await db.execute(sql`
-    select id, opened_at, closed_at, expected_cash_minor, counted_cash_minor, variance_minor
-      from shifts
-     where tenant_id = ${tenantId} and branch_id = ${params.branchId}
-     order by opened_at desc
+    select s.id,
+           s.opened_at,
+           s.closed_at,
+           s.status,
+           case when s.status = 'OPEN' then
+             s.opening_float_minor
+             + coalesce((
+                 select sum(case when p.refund_of_payment_id is null then p.amount_minor else -p.amount_minor end)
+                   from payments p
+                  where p.tenant_id = s.tenant_id and p.shift_id = s.id
+                    and p.status = 'COMPLETED' and p.method = 'CASH'
+               ), 0)
+             + coalesce((
+                 select sum(case when m.kind = 'DEPOSIT' then m.amount_minor else -m.amount_minor end)
+                   from shift_cash_movements m
+                  where m.tenant_id = s.tenant_id and m.shift_id = s.id
+               ), 0)
+           else s.expected_cash_minor end as expected_cash_minor,
+           s.counted_cash_minor,
+           s.variance_minor
+      from shifts s
+     where s.tenant_id = ${tenantId} and s.branch_id = ${params.branchId}
+     order by s.opened_at desc
      limit 10
   `)) as unknown as {
     rows: {
       id: string;
       opened_at: string;
       closed_at: string | null;
+      status: string;
       expected_cash_minor: number | null;
       counted_cash_minor: number | null;
       variance_minor: number | null;

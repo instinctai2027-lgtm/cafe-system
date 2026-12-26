@@ -112,6 +112,9 @@ export function AdminScreen({ branches, branchId, currency, products, inventory,
           <h1 className="text-xl font-semibold">{t('admin.title')}</h1>
           <p className="text-sm text-neutral-500">{t('admin.subtitle')}</p>
           <div className="mt-1 flex gap-3">
+            <Link href="/admin/menu" className="inline-block text-xs font-medium text-neutral-600 underline">
+              {t('menu.title')}
+            </Link>
             <Link href="/admin/people" className="inline-block text-xs font-medium text-neutral-600 underline">
               {t('users.title')}
             </Link>

@@ -23,6 +23,8 @@ interface CashierScreenProps {
   receiptHeader: string;
   receiptFooter: string | null;
   initialOrders: OrderView[];
+  /** Orders placed on the customer website, shown in their own section. */
+  onlineOrders: OrderView[];
   initialShift: ShiftSummary | null;
 }
 
@@ -34,6 +36,7 @@ export function CashierScreen({
   receiptHeader,
   receiptFooter,
   initialOrders,
+  onlineOrders,
   initialShift,
 }: CashierScreenProps) {
   const { t, locale } = useI18n();
@@ -368,6 +371,40 @@ export function CashierScreen({
 
       {message ? <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{message}</p> : null}
       {error ? <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
+
+      {onlineOrders.length > 0 ? (
+        <section className="rounded-xl border border-neutral-200 bg-white">
+          <header className="flex items-center justify-between border-b border-neutral-100 px-3 py-2">
+            <span className="text-sm font-semibold">{t('cashier.onlineOrdersTitle')}</span>
+            <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-600">
+              {onlineOrders.length}
+            </span>
+          </header>
+          <ul className="divide-y divide-neutral-100">
+            {onlineOrders.map((order) => (
+              <li key={order.id} className="flex items-center justify-between gap-3 px-3 py-2.5">
+                <span>
+                  <span className="block text-sm font-medium">
+                    <bdi>#{order.orderNumber}</bdi>
+                    {order.customerName ? <span className="text-neutral-500"> · {order.customerName}</span> : null}
+                  </span>
+                  <span className="block text-xs text-neutral-500">
+                    {formatTime(order.createdAt)} · {t(`status.${order.status}` as 'status.PENDING')} ·{' '}
+                    {order.paidMinor > 0 ? t('cashier.paidAmount', { amount: formatMoney(order.paidMinor, currency) }) : t('cashier.unpaid')}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedId(order.id)}
+                  className="rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs font-medium"
+                >
+                  {t('cashier.openOrder')}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
         <section className="rounded-xl border border-neutral-200 bg-white">

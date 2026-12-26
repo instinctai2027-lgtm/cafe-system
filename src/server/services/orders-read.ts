@@ -3,7 +3,7 @@ import type { Db } from '@/db';
 import { orders } from '@/db/schema';
 import { assertBranchAccess, assertCan, resolveTenantScope } from '@/server/auth/actor';
 import type { SessionActor } from '@/server/auth/session';
-import type { OrderStatus } from '@/lib/orders/types';
+import type { OrderSource, OrderStatus } from '@/lib/orders/types';
 import { errors } from '@/server/errors';
 import { writeAuditLog } from './audit';
 import { loadOrderView, loadOrderViews, type OrderView } from './order-view';
@@ -52,6 +52,8 @@ export async function getOrderForActor(
 export interface ListOrdersParams {
   readonly branchId: string;
   readonly statuses?: readonly OrderStatus[];
+  /** Only orders from this channel, e.g. the ones placed on the website. */
+  readonly source?: OrderSource;
   readonly since?: string;
   readonly station?: 'KITCHEN' | 'BAR' | 'BAKERY' | 'NONE';
   readonly limit?: number;
@@ -76,6 +78,9 @@ async function loadOrdersForActor(
   const conditions = [eq(orders.tenantId, tenantId), eq(orders.branchId, params.query.branchId)];
   if (params.query.statuses && params.query.statuses.length > 0) {
     conditions.push(inArray(orders.status, [...params.query.statuses]));
+  }
+  if (params.query.source) {
+    conditions.push(eq(orders.source, params.query.source));
   }
   if (params.query.since) {
     const since = new Date(params.query.since);

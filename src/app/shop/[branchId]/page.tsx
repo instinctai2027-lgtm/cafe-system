@@ -67,7 +67,7 @@ export default async function ShopBranchPage({ params }: { params: Promise<{ bra
 
       {menu.categories.map((category) => (
         <section key={category.id} className="flex flex-col gap-2">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">
+          <h2 className="text-sm font-semibold text-neutral-500">
             {locale === 'ar' ? (category.nameAr ?? category.name) : category.name}
           </h2>
           <ul className="flex flex-col divide-y divide-neutral-100 rounded-xl border border-neutral-200 bg-white">

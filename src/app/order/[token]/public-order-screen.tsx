@@ -77,7 +77,7 @@ export function PublicOrderScreen({
   return (
     <main className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-6">
       <header>
-        <p className="text-xs uppercase tracking-widest text-neutral-500">{branchName}</p>
+        <p className="text-xs text-neutral-500">{branchName}</p>
         <h1 className="text-2xl font-semibold">
           {mode === 'QR' ? t('public.table', { number: tableNumber ?? '' }) : t('public.kiosk')}
         </h1>

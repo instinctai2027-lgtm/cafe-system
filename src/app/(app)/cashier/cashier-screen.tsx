@@ -93,15 +93,18 @@ export function CashierScreen({
   const publishedRef = useRef<string | null>(null);
   useEffect(() => {
     // No button: whatever this till is working on is what the customer sees, and
-    // an empty panel puts the screen back to its welcome state. A failure here is
+    // an empty panel puts the screen back to its welcome state. The payment mode
+    // rides along, so choosing an e-wallet or InstaPay turns the customer's screen
+    // into a payment slip with this cashier's number on it. A failure here is
     // silent because the display must never block the till.
-    if (publishedRef.current === selectedId) return;
-    publishedRef.current = selectedId;
+    const key = `${selectedId ?? ''}:${method}`;
+    if (publishedRef.current === key) return;
+    publishedRef.current = key;
     void apiFetch('/api/display/publish', {
       method: 'POST',
-      body: JSON.stringify({ branchId, orderId: selectedId }),
+      body: JSON.stringify({ branchId, orderId: selectedId, paymentMode: method }),
     }).catch(() => {});
-  }, [selectedId, branchId]);
+  }, [selectedId, branchId, method]);
 
   useEffect(() => {
     const poller = createPoller<OrderView>({

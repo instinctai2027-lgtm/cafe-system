@@ -1,7 +1,7 @@
 import { and, asc, desc, eq } from 'drizzle-orm';
 
 import type { Db } from '@/db';
-import { displayState, orderItems, orders } from '@/db/schema';
+import { displayState, orderItems, orders, users } from '@/db/schema';
 import { assertBranchAccess } from '@/server/auth/actor';
 import { requirePermission } from '@/server/auth/permissions';
 import type { SessionActor } from '@/server/auth/session';
@@ -18,7 +18,12 @@ import { errors } from '@/server/errors';
 
 export async function publishDisplayOrder(
   db: Db,
-  params: { actor: SessionActor; branchId: string; orderId: string | null },
+  params: {
+    actor: SessionActor;
+    branchId: string;
+    orderId: string | null;
+    paymentMode?: DisplayPaymentMode | null;
+  },
 ): Promise<void> {
   requirePermission(params.actor, 'order:read', params.branchId);
   const tenantId = params.actor.tenantId ?? '';
@@ -46,12 +51,14 @@ export async function publishDisplayOrder(
       branchId: params.branchId,
       userId: params.actor.userId,
       orderId: params.orderId,
+      paymentMode: params.paymentMode ?? null,
       updatedByUserId: params.actor.userId,
     })
     .onConflictDoUpdate({
       target: displayState.userId,
       set: {
         orderId: params.orderId,
+        paymentMode: params.paymentMode ?? null,
         updatedByUserId: params.actor.userId,
         updatedAt: new Date(),
       },
@@ -80,11 +87,19 @@ export interface DisplayView {
   readonly publishedAt: string | null;
   readonly order: DisplayOrderView | null;
   /**
+   * Set when the cashier is taking an e-wallet or InstaPay payment: the screen
+   * then shows the total and the number to send it to, instead of the item list.
+   */
+  readonly payment: { mode: 'EWALLET' | 'INSTAPAY'; walletNumber: string | null; instapayHandle: string | null } | null;
+  /**
    * When the screen should fall back to the welcome state on its own, if the
    * order is finished. Null while the order is still being worked on.
    */
   readonly hideAfter: string | null;
 }
+
+/** The payment the till is waiting for, when it needs the customer's phone. */
+export type DisplayPaymentMode = 'CASH' | 'CARD' | 'WALLET' | 'EWALLET' | 'INSTAPAY';
 
 /** An order in one of these states is finished as far as the counter is concerned. */
 const FINISHED_STATUSES = new Set(['PAID', 'SERVED', 'CANCELLED', 'VOID']);
@@ -119,13 +134,14 @@ export async function getDisplayView(
       orderId: displayState.orderId,
       updatedAt: displayState.updatedAt,
       userId: displayState.userId,
+      paymentMode: displayState.paymentMode,
     })
     .from(displayState)
     .where(and(eq(displayState.branchId, params.branchId), eq(displayState.userId, params.userId)))
     .limit(1);
 
   const pointer = state[0];
-  if (!pointer?.orderId) return { publishedAt: null, order: null, hideAfter: null };
+  if (!pointer?.orderId) return { publishedAt: null, order: null, hideAfter: null, payment: null };
 
   const rows = await db
     .select({
@@ -151,7 +167,7 @@ export async function getDisplayView(
     .limit(1);
 
   const order = rows[0];
-  if (!order) return { publishedAt: null, order: null, hideAfter: null };
+  if (!order) return { publishedAt: null, order: null, hideAfter: null, payment: null };
 
   /*
    * A finished order clears itself. Without this the screen keeps the last
@@ -163,7 +179,7 @@ export async function getDisplayView(
     const clearsAt = new Date(order.updatedAt.getTime() + finishedHoldMs());
     if (Date.now() >= clearsAt.getTime()) {
       await clearDisplayPointer(db, params, pointer.orderId, pointer.userId);
-      return { publishedAt: null, order: null, hideAfter: null };
+      return { publishedAt: null, order: null, hideAfter: null, payment: null };
     }
     hideAfter = clearsAt.toISOString();
   }
@@ -180,9 +196,27 @@ export async function getDisplayView(
     .where(eq(orderItems.orderId, order.id))
     .orderBy(asc(orderItems.createdAt));
 
+  // The customer needs the number to send to, and it belongs to the cashier who
+  // took the order - not to the branch.
+  let payment: DisplayView['payment'] = null;
+  const mode = pointer.paymentMode;
+  if ((mode === 'EWALLET' || mode === 'INSTAPAY') && !FINISHED_STATUSES.has(order.status)) {
+    const cashier = await db
+      .select({ walletNumber: users.walletNumber, instapayHandle: users.instapayHandle })
+      .from(users)
+      .where(eq(users.id, params.userId))
+      .limit(1);
+    payment = {
+      mode,
+      walletNumber: cashier[0]?.walletNumber ?? null,
+      instapayHandle: cashier[0]?.instapayHandle ?? null,
+    };
+  }
+
   return {
     publishedAt: pointer.updatedAt.toISOString(),
     hideAfter,
+    payment,
     order: {
       orderNumber: order.orderNumber,
       currency: order.currency,

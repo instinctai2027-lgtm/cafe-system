@@ -30,7 +30,7 @@ export interface ZReport {
   readonly grossSalesMinor: number;
   readonly refundsMinor: number;
   readonly netSalesMinor: number;
-  readonly totalsByMethod: Record<'CASH' | 'CARD' | 'WALLET', number>;
+  readonly totalsByMethod: Record<'CASH' | 'CARD' | 'WALLET' | 'EWALLET' | 'INSTAPAY', number>;
   readonly openingFloatMinor: number;
   readonly expectedCashMinor: number;
   readonly countedCashMinor: number;
@@ -156,7 +156,13 @@ export async function closeShift(
       )
       .groupBy(payments.method);
 
-    const totalsByMethod: Record<'CASH' | 'CARD' | 'WALLET', number> = { CASH: 0, CARD: 0, WALLET: 0 };
+    const totalsByMethod: Record<'CASH' | 'CARD' | 'WALLET' | 'EWALLET' | 'INSTAPAY', number> = {
+      CASH: 0,
+      CARD: 0,
+      WALLET: 0,
+      EWALLET: 0,
+      INSTAPAY: 0,
+    };
     let grossSalesMinor = 0;
     let refundsMinor = 0;
     for (const row of totals) {

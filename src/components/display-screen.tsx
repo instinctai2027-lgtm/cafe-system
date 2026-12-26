@@ -21,6 +21,11 @@ interface DisplayView {
   publishedAt: string | null;
   order: DisplayOrder | null;
   hideAfter?: string | null;
+  payment?: {
+    mode: 'EWALLET' | 'INSTAPAY';
+    walletNumber: string | null;
+    instapayHandle: string | null;
+  } | null;
 }
 
 /** Where the device remembers the screen it was paired with. */
@@ -101,6 +106,41 @@ export function DisplayScreen({
   }
 
   const order = view.order;
+
+  // While the cashier is taking an e-wallet or InstaPay payment, the screen stops
+  // listing items and becomes a payment slip: the total first, then where to send
+  // it. Cash and card keep the order on screen.
+  const payment = view.payment ?? null;
+  if (payment) {
+    const target = payment.mode === 'INSTAPAY' ? payment.instapayHandle : payment.walletNumber;
+    return (
+      <main className="flex min-h-dvh flex-col items-center justify-center gap-8 bg-neutral-950 p-10 text-center text-white">
+        <p className="text-2xl text-neutral-400">
+          {payment.mode === 'INSTAPAY' ? t('display.instapay') : t('display.ewallet')}
+        </p>
+        {/* The amount the customer has to send comes first, above the number. */}
+        <div className="flex flex-col items-center gap-1">
+          <p className="text-lg text-neutral-400">{t('display.amountToSend')}</p>
+          <p className="text-7xl font-bold tabular-nums">{formatMoney(order.totalMinor, order.currency)}</p>
+        </div>
+        {target ? (
+          <div className="flex flex-col items-center gap-2">
+            <p className="text-lg text-neutral-400">{t('display.sendTo')}</p>
+            <p dir="ltr" className="text-5xl font-semibold tracking-wider tabular-nums">
+              {target}
+            </p>
+            <p className="text-base text-neutral-500">{cashierName ?? ''}</p>
+          </div>
+        ) : (
+          <p className="text-2xl text-amber-300">{t('display.contactCashier')}</p>
+        )}
+        <p className="text-lg text-neutral-500">
+          <bdi>#{order.orderNumber}</bdi>
+        </p>
+      </main>
+    );
+  }
+
   return (
     <main className="flex min-h-dvh flex-col gap-6 bg-neutral-950 p-10 text-white">
       <header className="flex items-baseline justify-between border-b border-neutral-800 pb-4">

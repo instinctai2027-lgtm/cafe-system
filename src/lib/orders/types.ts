@@ -28,7 +28,13 @@ export type OrderItemStatus = (typeof ORDER_ITEM_STATUSES)[number];
 export const STATIONS = ['KITCHEN', 'BAR', 'BAKERY', 'NONE'] as const;
 export type Station = (typeof STATIONS)[number];
 
-export const PAYMENT_METHODS = ['CASH', 'CARD', 'WALLET'] as const;
+/**
+ * Every way a till can take money. The database enum carries the same five
+ * (migration 0021); this list is what the API accepts, so the two have to move
+ * together - a method the screen offers but this list does not know is a sale
+ * the server refuses.
+ */
+export const PAYMENT_METHODS = ['CASH', 'CARD', 'WALLET', 'EWALLET', 'INSTAPAY'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 export const PAYMENT_STATUSES = ['PENDING', 'COMPLETED', 'FAILED', 'REFUNDED', 'VOIDED'] as const;

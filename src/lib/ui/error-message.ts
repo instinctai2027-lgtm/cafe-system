@@ -76,5 +76,23 @@ export function errorMessage(
   fallbackKey: MessageKey,
   overrides: Readonly<Record<string, MessageKey>> = {},
 ): string {
-  return messageForCode(codeOf(error), t, fallbackKey, overrides);
+  const sentence = messageForCode(codeOf(error), t, fallbackKey, overrides);
+  // A generic "something you entered is wrong" is useless at a counter. When the
+  // server says which field failed, say it too, in the reader's language.
+  const fields = fieldNamesOf(error);
+  if (fields.length === 0) return sentence;
+  return `${sentence} (${fields.join('، ')})`;
+}
+
+/** The field names a validation failure names, when the API supplied them. */
+export function fieldNamesOf(error: unknown): string[] {
+  if (!error || typeof error !== 'object') return [];
+  const details = (error as { details?: unknown }).details;
+  if (!Array.isArray(details)) return [];
+  return details
+    .map((detail) =>
+      detail && typeof detail === 'object' ? (detail as { field?: unknown }).field : null,
+    )
+    .filter((field): field is string => typeof field === 'string' && field.length > 0)
+    .slice(0, 3);
 }

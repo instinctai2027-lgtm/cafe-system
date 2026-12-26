@@ -1,11 +1,17 @@
 /** Display helpers shared by every screen. */
+/**
+ * An amount with its currency, the way the page reads it.
+ *
+ * The currency comes after the number: the interface is Arabic and right to left,
+ * and "EGP 105.00" put the unit where the reader starts, which reads backwards in
+ * every price on every screen.
+ */
 export function formatMoney(amountMinor: number, currency = 'EGP'): string {
-  return new Intl.NumberFormat('en-EG', {
-    style: 'currency',
-    currency,
+  const amount = new Intl.NumberFormat('en-EG', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(amountMinor / 100);
+  return `${amount} ${currency}`;
 }
 
 export function formatTime(iso: string | null): string {

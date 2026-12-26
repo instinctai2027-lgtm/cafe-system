@@ -98,7 +98,13 @@ export default async function ReceiptPage({ params }: { params: Promise<{ orderI
     order.serviceType === 'DINE_IN'
       ? `صالة${table?.tableNumber ? ` · ترابيزة ${table.tableNumber}` : ''}`
       : 'تيك أواي';
-  const latinName = (context?.cafeSlug ?? '').replace(/[-_]+/g, ' ').toUpperCase();
+  // The Latin line is a second reading of the name, so it earns its place only
+  // when the name itself is Arabic. A cafe already named in Latin does not need
+  // its own name twice.
+  const cafeName = context?.cafeName ?? '';
+  const latinName = /[\u0600-\u06FF]/.test(cafeName)
+    ? (context?.cafeSlug ?? '').replace(/[-_]+/g, ' ').toUpperCase()
+    : '';
 
   return (
     <main className="receipt mx-auto w-[76mm] bg-white p-[3mm] text-black">
@@ -115,9 +121,13 @@ export default async function ReceiptPage({ params }: { params: Promise<{ orderI
       <header className="receipt-frame px-[3mm] pb-[3mm] pt-[4mm] text-center">
         {context?.logo ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={context.logo} alt="" className="mx-auto mb-[2mm] h-[12mm] w-auto" />
+          <img
+            src={context.logo}
+            alt=""
+            className="mx-auto mb-[2mm] h-[12mm] w-auto [filter:grayscale(1)_contrast(1.4)]"
+          />
         ) : null}
-        <h1 className="text-[13px] font-medium tracking-[3px]">{context?.cafeName ?? ''}</h1>
+        <h1 className="text-[13px] font-medium tracking-[3px]">{cafeName}</h1>
         {latinName ? <p className="mt-[2mm] text-[7px] tracking-[5px]">{latinName}</p> : null}
         <p className="mt-[3mm] text-[7px] tracking-[1px]">{context?.branchName ?? ''}</p>
       </header>
@@ -187,9 +197,9 @@ export default async function ReceiptPage({ params }: { params: Promise<{ orderI
       <div className="mt-[3mm] border-t border-black" />
       <div className="mt-[2mm] flex items-baseline justify-between gap-3">
         <span className="text-[11px] tracking-[1px]">الإجمالي</span>
-        <span className="receipt-num text-[18px]">
+        <bdi className="receipt-num text-[18px]">
           {money(order.totalMinor)} <span className="text-[9px]">{order.currency}</span>
-        </span>
+        </bdi>
       </div>
 
       <div className="mt-[3mm] flex justify-between gap-3 text-[7px]">

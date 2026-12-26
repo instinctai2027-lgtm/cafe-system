@@ -183,6 +183,15 @@ export const organizations = pgTable(
     timezone: text('timezone').notNull().default('Africa/Cairo'),
     /** Default tax rate in basis points (0 = no tax). Branch may override. */
     defaultTaxRateBp: integer('default_tax_rate_bp').notNull().default(0),
+    /**
+     * The cafe's logo, as a data URL (PNG or SVG).
+     *
+     * Stored in the row rather than on disk because a free host has no durable
+     * filesystem; every screen reads it from here, so the header, the customer
+     * site, the display, the receipt and the printed table card always show the
+     * same mark.
+     */
+    logoDataUrl: text('logo_data_url'),
     isActive: boolean('is_active').notNull().default(true),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

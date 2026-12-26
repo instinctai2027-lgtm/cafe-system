@@ -4,6 +4,8 @@ import QRCode from 'qrcode';
 import { getDb } from '@/db';
 import { requirePagePermission } from '@/server/auth/page';
 import { listScreens } from '@/server/services/screens-admin';
+import { getBrandLogo, qrWithBrand } from '@/server/services/brand';
+import { resolveTenantScope } from '@/server/auth/actor';
 import { getLocale } from '@/lib/i18n/server';
 import { translate } from '@/lib/i18n/dictionary';
 import { PrintToolbar } from './print-toolbar';
@@ -37,6 +39,7 @@ export default async function PrintTableCodesPage({
   const proto = headerList.get('x-forwarded-proto') ?? 'http';
   const baseUrl = `${proto}://${host}`;
 
+  const logo = await getBrandLogo(db, resolveTenantScope(actor, actor.tenantId));
   const branches = await listScreens(db, actor);
   const branch = branches.find((entry) => entry.branchId === branchParam) ?? branches[0] ?? null;
   const tables = (branch?.tables ?? []).filter((entry) => !tableParam || entry.id === tableParam);
@@ -47,7 +50,12 @@ export default async function PrintTableCodesPage({
       label: entry.label,
       detail: entry.detail,
       url: `${baseUrl}${entry.path}`,
-      qr: await QRCode.toString(`${baseUrl}${entry.path}`, { type: 'svg', margin: 0, width: 480, errorCorrectionLevel: 'M' }),
+      // The brand mark sits inside the code itself, and the fallback is the
+      // branch's initial until a logo is uploaded.
+      qr: qrWithBrand(`${baseUrl}${entry.path}`, {
+        logo,
+        fallbackText: (branch?.branchName ?? 'C').slice(0, 1),
+      }),
     })),
   );
 
@@ -103,81 +111,75 @@ export default async function PrintTableCodesPage({
                 display: 'flex',
                 flexDirection: 'column',
                 border: '1px dashed #b3b3b3',
-                background: '#ffffff',
+                background: '#111111',
+                color: '#f5f5f5',
                 overflow: 'hidden',
                 breakInside: 'avoid',
                 pageBreakInside: 'avoid',
+                padding: '7mm 7mm 0',
               }}
             >
-              {/* Brand band. It reads as a dark bar when backgrounds print, and as a
-                  plain rule when they do not, so the card never comes out broken. */}
-              <div
-                style={{
-                  background: '#171717',
-                  color: '#ffffff',
-                  padding: '6mm 7mm',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '4mm',
-                }}
-              >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <div>
-                  <p style={{ fontSize: '13pt', fontWeight: 700, letterSpacing: '0.01em', margin: 0 }}>
+                  <p style={{ fontSize: '12.5pt', fontWeight: 600, letterSpacing: '0.06em', color: '#C8A97E', margin: 0 }}>
                     {branch?.branchName}
                   </p>
-                  <p style={{ fontSize: '7.5pt', color: '#d4d4d4', margin: '1mm 0 0' }}>
-                    {t('screens.printBrand')}
+                  <p style={{ fontSize: '7pt', letterSpacing: '0.26em', color: '#7c6a52', margin: '1.5mm 0 0' }}>
+                    CAFE · ORDER
                   </p>
                 </div>
                 <span
                   style={{
-                    fontSize: '7pt',
-                    letterSpacing: '0.18em',
-                    textTransform: 'uppercase',
-                    color: '#a3a3a3',
-                    border: '0.4mm solid #404040',
-                    borderRadius: '2mm',
-                    padding: '1.5mm 2.5mm',
-                    whiteSpace: 'nowrap',
+                    width: '9mm',
+                    height: '9mm',
+                    border: '0.4mm solid #C8A97E',
+                    borderRadius: '50%',
+                    color: '#C8A97E',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: '10pt',
                   }}
                 >
-                  QR
+                  ✦
                 </span>
               </div>
 
-              <div style={{ padding: '6mm 7mm 0', display: 'flex', justifyContent: 'center' }}>
-                <div
-                  aria-hidden="true"
-                  style={{ width: '62%' }}
-                  className="[&>svg]:h-full [&>svg]:w-full"
-                  dangerouslySetInnerHTML={{ __html: card.qr }}
-                />
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3mm', marginTop: '6mm' }}>
+                {/* English first, Arabic under it: what the code is for, in two lines. */}
+                <p style={{ fontSize: '10.5pt', letterSpacing: '0.04em', color: '#e8e8e8', margin: 0, textAlign: 'center' }}>
+                  Scan for ordering &amp; menu
+                </p>
+                <div style={{ background: '#ffffff', padding: '5mm', borderRadius: '4mm', width: '78%' }}>
+                  <div
+                    aria-hidden="true"
+                    className="[&>svg]:h-full [&>svg]:w-full"
+                    dangerouslySetInnerHTML={{ __html: card.qr }}
+                  />
+                </div>
+                <p style={{ fontSize: '8.5pt', color: '#a3a3a3', margin: 0, textAlign: 'center' }}>
+                  {t('screens.printHint')}
+                </p>
               </div>
 
               <div
                 style={{
                   marginTop: 'auto',
-                  padding: '5mm 7mm 7mm',
+                  paddingTop: '4mm',
+                  paddingBottom: '6mm',
+                  borderTop: '0.3mm solid #3a3a3a',
                   display: 'flex',
                   alignItems: 'flex-end',
                   justifyContent: 'space-between',
-                  gap: '4mm',
                 }}
               >
-                <div>
-                  <p style={{ fontSize: '8pt', color: '#737373', margin: 0, letterSpacing: '0.08em' }}>
-                    {t('screens.printTable')}
-                  </p>
-                  <p style={{ fontSize: '40pt', fontWeight: 800, lineHeight: 1, margin: 0, letterSpacing: '-0.02em' }}>
-                    {card.label}
-                  </p>
-                </div>
-                <p style={{ fontSize: '8.5pt', color: '#525252', margin: 0, textAlign: 'start', lineHeight: 1.5 }}>
-                  {t('screens.printHint')}
+                <p style={{ fontSize: '34pt', fontWeight: 700, lineHeight: 1, color: '#C8A97E', margin: 0 }}>
+                  {card.label}
+                </p>
+                <p style={{ fontSize: '8pt', color: '#a3a3a3', margin: 0, textAlign: 'start', lineHeight: 1.5 }}>
+                  {t('screens.printTable')} {card.label}
                 </p>
               </div>
-              <div style={{ height: '3mm', background: '#171717' }} />
             </article>
           ))}
         </div>

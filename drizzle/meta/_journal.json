@@ -155,6 +155,13 @@
       "when": 1798306513067,
       "tag": "0021_living_firebird",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798307426674,
+      "tag": "0022_elite_micromacro",
+      "breakpoints": true
     }
   ]
 }

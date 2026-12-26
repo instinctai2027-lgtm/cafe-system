@@ -7,6 +7,8 @@ import { resolveTenantScope } from '@/server/auth/actor';
 import { getLocale } from '@/lib/i18n/server';
 import { translate } from '@/lib/i18n/dictionary';
 import { BranchSettings, CreateBranchForm } from './branch-admin';
+import { BrandLogo } from './brand-logo';
+import { getBrandLogo } from '@/server/services/brand';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,6 +18,7 @@ export default async function BranchesPage() {
   const locale = await getLocale();
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const tenantId = resolveTenantScope(actor, actor.tenantId);
+  const logo = await getBrandLogo(db, tenantId);
   const rows = await db
     .select()
     .from(branchesTable)
@@ -34,6 +37,7 @@ export default async function BranchesPage() {
         </Link>
       </header>
 
+      <BrandLogo initial={logo} />
       <CreateBranchForm locale={locale} />
 
       <section className="rounded-xl border border-neutral-200 bg-white">

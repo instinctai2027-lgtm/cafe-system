@@ -6,6 +6,7 @@ import { hasPermission, permissionsFor } from '@/server/auth/permissions';
 import { SignOutButton } from '@/components/sign-out-button';
 import { LanguageToggle } from '@/components/language-toggle';
 import { getLocale } from '@/lib/i18n/server';
+import { getBrandLogo } from '@/server/services/brand';
 import { translate } from '@/lib/i18n/dictionary';
 import { roleLabel } from '@/lib/i18n/roles';
 import { HealthBanner } from '@/components/health-banner';
@@ -39,12 +40,18 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // covers, which is the one whose floor they are standing on.
   const callBranchId = actor.branchIds[0] ?? null;
   const openCalls = await countOpenCalls(getDb(), { actor });
+  // One logo, read from the organisation: the header never carries its own copy.
+  const logo = actor.tenantId ? await getBrandLogo(getDb(), actor.tenantId) : null;
 
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="sticky top-0 z-10 border-b border-neutral-200 bg-white/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
-          <Link href="/" className="text-sm font-semibold tracking-tight">
+          <Link href="/" className="flex items-center gap-2 text-sm font-semibold tracking-tight">
+            {logo ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src="/api/brand/logo" alt="" className="h-7 w-7 object-contain" />
+            ) : null}
             {translate(locale, 'app.name')}
           </Link>
           <nav className="flex flex-1 flex-wrap items-center gap-1">

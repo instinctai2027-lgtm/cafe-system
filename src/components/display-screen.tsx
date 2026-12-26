@@ -94,7 +94,7 @@ export function DisplayScreen({
       }
     };
 
-    const interval = setInterval(load, 4000);
+    const interval = setInterval(load, 1200);
     const events = new EventSource(`/api/events?branch=${branchId}&display=${encodeURIComponent(displayToken)}`);
     events.addEventListener('orders', () => void load());
     return () => {

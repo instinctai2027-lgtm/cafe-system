@@ -94,7 +94,7 @@ export function PosScreen({
               : { items: draft.items, subtotalMinor: draft.totalMinor },
         }),
       }).catch(() => {});
-    }, 400);
+    }, 80);
     return () => clearTimeout(timer);
   }, [branchId, draft]);
 
@@ -259,6 +259,7 @@ export function PosScreen({
           serviceChargeBp={serviceChargeBp}
           serviceTypes={['TAKEAWAY']}
           showImages={false}
+          showAllTab
           submitLabel={t('cashier.sendOrder')}
           onSubmit={submit}
           onDraftChange={setDraft}

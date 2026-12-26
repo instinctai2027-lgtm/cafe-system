@@ -182,12 +182,13 @@ const FINISHED_STATUSES = new Set(['PAID', 'SERVED', 'CANCELLED', 'VOID']);
  * How long a finished order stays on the screen before it clears itself.
  *
  * The customer still needs to read the total and the change, so the screen does
- * not snap away the moment the cashier takes the money; it holds for a minute and
- * then returns to the welcome state without anyone touching it.
+ * not snap away the moment the cashier takes the money; it holds for ten seconds
+ * and then returns to the welcome state without anyone touching it. A new order
+ * takes over immediately, because that is what the next customer is waiting for.
  */
 function finishedHoldMs(): number {
-  const seconds = Number.parseInt(process.env.DISPLAY_HOLD_SECONDS ?? '60', 10);
-  return (Number.isFinite(seconds) && seconds >= 0 ? seconds : 60) * 1000;
+  const seconds = Number.parseInt(process.env.DISPLAY_HOLD_SECONDS ?? '10', 10);
+  return (Number.isFinite(seconds) && seconds >= 0 ? seconds : 10) * 1000;
 }
 
 /**

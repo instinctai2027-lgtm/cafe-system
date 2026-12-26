@@ -5,6 +5,19 @@ import { apiFetch } from '@/lib/ui/api';
 import { useI18n } from '@/lib/i18n/client';
 import { errorMessage } from '@/lib/ui/error-message';
 
+/**
+ * An Egyptian mobile number, and nothing else.
+ *
+ * The counter types one thing: eleven digits starting 010, 011, 012 or 015. The
+ * field refuses anything that is not that, so a search never runs on a number
+ * that could belong to somebody else.
+ */
+const EGYPT_MOBILE = /^01[0125][0-9]{8}$/;
+
+function digitsOf(value: string): string {
+  return value.replace(/\D/g, '').slice(0, 11);
+}
+
 export interface CustomerSummary {
   id: string;
   name: string;
@@ -39,7 +52,7 @@ export function CustomerBar({
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    if (value || query.trim().length < 3) {
+    if (value || !EGYPT_MOBILE.test(query)) {
       setResults([]);
       return;
     }
@@ -113,15 +126,19 @@ export function CustomerBar({
         <span className="text-neutral-500">{t('customer.find')}</span>
         <input
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={t('customer.findHint')}
+          onChange={(event) => setQuery(digitsOf(event.target.value))}
+          placeholder="01xxxxxxxxx"
           dir="ltr"
-          inputMode="tel"
+          inputMode="numeric"
           autoComplete="off"
+          maxLength={11}
           className="rounded-lg border border-neutral-300 px-3 py-3 text-xl font-semibold tracking-wider tabular-nums"
         />
-        <span className="self-start text-[10px] text-neutral-400">
-          {t('customer.digits', { count: query.replace(/\D/g, '').length })}
+        <span className="flex items-center justify-between text-[10px] text-neutral-400">
+          <span>{t('customer.digitsOf', { count: query.length })}</span>
+          {query.length === 11 && !EGYPT_MOBILE.test(query) ? (
+            <span className="text-red-600">{t('customer.badNumber')}</span>
+          ) : null}
         </span>
       </label>
 
@@ -150,7 +167,7 @@ export function CustomerBar({
         </ul>
       ) : null}
 
-      {!busy && query.trim().length >= 3 && results.length === 0 ? (
+      {!busy && EGYPT_MOBILE.test(query) && results.length === 0 ? (
         <p className="text-xs text-neutral-500">{t('customer.none')}</p>
       ) : null}
 
@@ -166,7 +183,7 @@ export function CustomerBar({
           </label>
           <button
             type="button"
-            disabled={busy || newName.trim().length < 2 || query.replace(/\D/g, '').length < 6}
+            disabled={busy || newName.trim().length < 2 || !EGYPT_MOBILE.test(query)}
             onClick={() => void create()}
             className="rounded-md bg-neutral-900 px-3 py-2 text-xs font-medium text-white disabled:opacity-50"
           >
@@ -183,8 +200,9 @@ export function CustomerBar({
       ) : (
         <button
           type="button"
+          disabled={!EGYPT_MOBILE.test(query)}
           onClick={() => setCreating(true)}
-          className="self-start rounded-md border border-neutral-300 px-2.5 py-1 text-xs font-medium"
+          className="self-start rounded-md border border-neutral-300 px-2.5 py-1 text-xs font-medium disabled:opacity-40"
         >
           {t('customer.addNew')}
         </button>

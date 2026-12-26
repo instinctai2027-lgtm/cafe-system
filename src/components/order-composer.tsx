@@ -129,6 +129,12 @@ interface ComposerProps {
    * those to sit next to it passes them in rather than rebuilding the cart.
    */
   panelTop?: ReactNode;
+  /**
+   * A till shows every product on one screen under its section headings, because
+   * a cashier serving a queue should not have to hunt through tabs. The waiter's
+   * tablet keeps the tabs: a floor screen is read at a glance.
+   */
+  showAllTab?: boolean;
   /** Fires whenever the cart changes, so the panel can price what it is paying for. */
   onDraftChange?: (draft: {
     lineCount: number;
@@ -151,9 +157,11 @@ export function OrderComposer({
   repeatBranchId,
   panelTop,
   onDraftChange,
+  showAllTab = false,
 }: ComposerProps) {
   const { t, locale } = useI18n();
-  const [activeCategory, setActiveCategory] = useState(categories[0]?.id ?? '');
+  const ALL = '__all__';
+  const [activeCategory, setActiveCategory] = useState(showAllTab ? ALL : (categories[0]?.id ?? ''));
   const [tableId, setTableId] = useState<string | null>(tables[0]?.id ?? null);
   const [serviceType, setServiceType] = useState<'DINE_IN' | 'TAKEAWAY'>(serviceTypes[0] ?? 'DINE_IN');
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -315,6 +323,61 @@ export function OrderComposer({
     }
   }
 
+  /**
+   * One product card. The till shows them under their section headings, so the
+   * card takes the section it belongs to rather than reading the active tab.
+   */
+  function renderProduct(product: ComposerProduct, category: ComposerCategory | null) {
+    const categoryLabel = category ? (locale === 'ar' && category.nameAr ? category.nameAr : category.name) : '';
+    return (
+      <button
+        key={product.id}
+        type="button"
+        disabled={!product.isAvailable}
+        onClick={() => {
+          if (product.modifierGroups.length > 0) setSheetProduct(product);
+          else addToCart(product, []);
+        }}
+        className={`flex min-h-24 flex-col justify-between gap-2 rounded-xl border p-3 text-start transition ${
+          product.isAvailable
+            ? 'border-neutral-200 bg-white hover:border-neutral-900'
+            : 'border-neutral-200 bg-neutral-100 opacity-60'
+        }`}
+      >
+        {showImages && product.imageUrl ? (
+          <Image
+            src={product.imageUrl}
+            alt=""
+            width={320}
+            height={180}
+            sizes="(max-width: 640px) 45vw, 180px"
+            className="h-16 w-full rounded-lg object-cover"
+          />
+        ) : null}
+        <span className="flex flex-col gap-0.5">
+          {!showImages && !showAllTab ? (
+            <span className="text-[11px] uppercase tracking-wide text-neutral-400">{categoryLabel}</span>
+          ) : null}
+          <span className={showImages ? 'text-sm font-medium leading-tight' : 'text-[15px] font-semibold leading-tight'}>
+            {locale === 'ar' && product.nameAr ? product.nameAr : product.name}
+            {product.nameAr ? (
+              <span className="block text-xs font-normal text-neutral-500">
+                {locale === 'ar' ? product.name : product.nameAr}
+              </span>
+            ) : null}
+          </span>
+        </span>
+        <span className="mt-2 flex items-center gap-2 text-sm">
+          {product.is86 ? <span className="text-xs text-red-600">{t('composer.86')}</span> : null}
+          {!product.isAvailable && !product.is86 ? (
+            <span className="text-xs text-neutral-500">{t('composer.off')}</span>
+          ) : null}
+          <bdi className="ms-auto font-semibold">{formatMoney(product.priceMinor, currency)}</bdi>
+        </span>
+      </button>
+    );
+  }
+
   return (
     <div className="grid gap-4 lg:grid-cols-[1fr_22rem]">
       <section className="flex flex-col gap-4">
@@ -363,6 +426,19 @@ export function OrderComposer({
         ) : null}
 
         <div className="flex flex-wrap gap-1.5">
+          {showAllTab ? (
+            <button
+              type="button"
+              onClick={() => setActiveCategory(ALL)}
+              className={`rounded-full px-3.5 py-1.5 text-sm font-medium ${
+                activeCategory === ALL
+                  ? 'bg-neutral-900 text-white'
+                  : 'bg-white text-neutral-600 ring-1 ring-neutral-200 hover:bg-neutral-50'
+              }`}
+            >
+              {t('composer.all')}
+            </button>
+          ) : null}
           {categories.map((category) => (
             <button
               key={category.id}
@@ -379,57 +455,24 @@ export function OrderComposer({
           ))}
         </div>
 
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
-          {products.map((product) => (
-            <button
-              key={product.id}
-              type="button"
-              disabled={!product.isAvailable}
-              onClick={() => {
-                if (product.modifierGroups.length > 0) setSheetProduct(product);
-                else addToCart(product, []);
-              }}
-              className={`flex min-h-24 flex-col justify-between gap-2 rounded-xl border p-3 text-start transition ${
-                product.isAvailable
-                  ? 'border-neutral-200 bg-white hover:border-neutral-900'
-                  : 'border-neutral-200 bg-neutral-100 opacity-60'
-              }`}
-            >
-              {showImages && product.imageUrl ? (
-                <Image
-                  src={product.imageUrl}
-                  alt=""
-                  width={320}
-                  height={180}
-                  sizes="(max-width: 640px) 45vw, 180px"
-                  className="h-16 w-full rounded-lg object-cover"
-                />
-              ) : null}
-              <span className="flex flex-col gap-0.5">
-                {!showImages ? (
-                  <span className="text-[11px] uppercase tracking-wide text-neutral-400">{activeCategoryName}</span>
-                ) : null}
-                <span className={showImages ? 'text-sm font-medium leading-tight' : 'text-[15px] font-semibold leading-tight'}>
-                  {locale === 'ar' && product.nameAr ? product.nameAr : product.name}
-                  {product.nameAr ? (
-                    <span className="block text-xs font-normal text-neutral-500">
-                      {locale === 'ar' ? product.name : product.nameAr}
-                    </span>
-                  ) : null}
-                </span>
-              </span>
-              <span className="mt-2 flex items-center gap-2 text-sm">
-                {product.is86 ? (
-                  <span className="text-xs text-red-600">{t('composer.86')}</span>
-                ) : null}
-                {!product.isAvailable && !product.is86 ? (
-                  <span className="text-xs text-neutral-500">{t('composer.off')}</span>
-                ) : null}
-                <bdi className="ms-auto font-semibold">{formatMoney(product.priceMinor, currency)}</bdi>
-              </span>
-            </button>
-          ))}
-        </div>
+        {showAllTab && activeCategory === ALL ? (
+          <div className="flex flex-col gap-5">
+            {categories.map((category) => (
+              <section key={category.id}>
+                <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                  {locale === 'ar' && category.nameAr ? category.nameAr : category.name}
+                </h3>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
+                  {category.products.map((product) => renderProduct(product, category))}
+                </div>
+              </section>
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
+            {products.map((product) => renderProduct(product, activeCategoryEntry))}
+          </div>
+        )}
       </section>
 
       <aside className="flex flex-col gap-3 rounded-xl border border-neutral-200 bg-white p-4">

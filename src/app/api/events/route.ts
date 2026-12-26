@@ -68,7 +68,7 @@ export async function GET(request: Request): Promise<Response> {
         // is on, and clearing it when that order is done, are both changes the
         // customer screen has to see immediately.
         const displayRows = await db
-          .select({ orderId: displayState.orderId, updatedAt: displayState.updatedAt })
+          .select({ orderId: displayState.orderId, updatedAt: displayState.updatedAt, draft: displayState.draft })
           .from(displayState)
           .where(
             displayUserId
@@ -77,7 +77,10 @@ export async function GET(request: Request): Promise<Response> {
           )
           .limit(1);
         const display = displayRows[0];
-        return `${rows[0]?.count ?? 0}:${rows[0]?.newest ?? ''}:${display?.orderId ?? ''}:${display?.updatedAt?.toISOString() ?? ''}`;
+        const draftSize = Array.isArray((display?.draft as { items?: unknown[] } | null)?.items)
+          ? ((display?.draft as { items: unknown[] }).items.length)
+          : 0;
+        return `${rows[0]?.count ?? 0}:${rows[0]?.newest ?? ''}:${display?.orderId ?? ''}:${display?.updatedAt?.toISOString() ?? ''}:${draftSize}`;
       };
 
       try {
@@ -85,7 +88,10 @@ export async function GET(request: Request): Promise<Response> {
         send('ready', { branchId });
 
         while (Date.now() - started < 25_000) {
-          await new Promise((resolve) => setTimeout(resolve, 3_000));
+          // A till that adds an item should show it on the customer screen within
+          // a blink, so the change signal is read often; the query is one indexed
+          // count plus one row.
+          await new Promise((resolve) => setTimeout(resolve, 400));
           const next = await fingerprint();
           if (next !== last) {
             last = next;

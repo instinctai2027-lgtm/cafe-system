@@ -8,7 +8,7 @@
 export type OrderSubmissionPayload = {
   readonly branchId: string;
   readonly tableId?: string | null;
-  readonly source: 'WAITER' | 'QR' | 'KIOSK' | 'POS';
+  readonly source: 'WAITER' | 'QR' | 'KIOSK' | 'POS' | 'WEBSITE';
   readonly serviceType: 'DINE_IN' | 'TAKEAWAY';
   readonly items: readonly {
     readonly productId: string;

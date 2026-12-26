@@ -32,6 +32,7 @@ export const ERROR_KEY_BY_CODE: Readonly<Record<string, MessageKey>> = {
   NOT_FOUND: 'error.notFound',
   DATABASE_UNAVAILABLE: 'error.database',
   RATE_LIMITED: 'error.rateLimited',
+  OTP_DELIVERY_FAILED: 'error.otpDeliveryFailed',
   INVALID_CREDENTIALS: 'error.credentials',
   PRODUCT_UNAVAILABLE: 'error.productUnavailable',
   INSUFFICIENT_STOCK: 'error.insufficientStock',

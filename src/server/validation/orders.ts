@@ -75,6 +75,16 @@ export const createPublicOrderSchema = orderBaseSchema
     path: ['qrToken'],
   });
 
+export const createWebsiteOrderSchema = orderBaseSchema
+  .extend({
+    branchId: z.string().uuid(),
+    source: z.literal('WEBSITE').default('WEBSITE'),
+    /** Cash at the counter for now; the wallet is added when the payment flow lands. */
+    paymentMethod: z.enum(['CASH']).default('CASH'),
+  })
+  .strict();
+
+export type CreateWebsiteOrderInput = z.infer<typeof createWebsiteOrderSchema>;
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;
 export type CreatePublicOrderInput = z.infer<typeof createPublicOrderSchema>;
 export type OrderItemInput = z.infer<typeof orderItemInputSchema>;

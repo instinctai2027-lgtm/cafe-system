@@ -16,7 +16,7 @@ export const ORDER_STATUSES = [
 ] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
-export const ORDER_SOURCES = ['WAITER', 'QR', 'KIOSK', 'POS'] as const;
+export const ORDER_SOURCES = ['WAITER', 'QR', 'KIOSK', 'POS', 'WEBSITE'] as const;
 export type OrderSource = (typeof ORDER_SOURCES)[number];
 
 export const SERVICE_TYPES = ['DINE_IN', 'TAKEAWAY'] as const;

@@ -36,6 +36,7 @@ export const ERROR_CODES = [
   'TENANT_FORBIDDEN',
   'BRANCH_FORBIDDEN',
   'RATE_LIMITED',
+  'OTP_DELIVERY_FAILED',
   'DATABASE_UNAVAILABLE',
   'INTERNAL',
 ] as const;
@@ -70,6 +71,7 @@ const STATUS_BY_CODE: Record<ErrorCode, number> = {
   TENANT_FORBIDDEN: 403,
   BRANCH_FORBIDDEN: 403,
   RATE_LIMITED: 429,
+  OTP_DELIVERY_FAILED: 503,
   DATABASE_UNAVAILABLE: 503,
   INTERNAL: 500,
 };
@@ -86,6 +88,7 @@ const RETRYABLE: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
   'CONFLICT',
   'VERSION_CONFLICT',
   'RATE_LIMITED',
+  'OTP_DELIVERY_FAILED',
   'DATABASE_UNAVAILABLE',
   'INTERNAL',
 ]);
@@ -173,6 +176,10 @@ export const errors = {
     new AppError('TENANT_FORBIDDEN', message),
   branchForbidden: (message = 'You are not assigned to this branch.') =>
     new AppError('BRANCH_FORBIDDEN', message),
+  rateLimited: (message = 'Too many requests. Wait a moment and try again.') =>
+    new AppError('RATE_LIMITED', message, { retryable: true }),
+  otpDeliveryFailed: (message = 'The verification code could not be sent.') =>
+    new AppError('OTP_DELIVERY_FAILED', message, { retryable: true }),
   internal: (message = 'Something went wrong. The request was not completed.', cause?: unknown) =>
     new AppError('INTERNAL', message, { cause }),
 };

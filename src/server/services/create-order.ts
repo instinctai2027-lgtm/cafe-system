@@ -1,7 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { Database, Db } from '@/db';
 import { withTransaction } from '@/db';
-import { customers, diningTables, orderItems, orders } from '@/db/schema';
+import { branches, customers, diningTables, orderItems, orders } from '@/db/schema';
 import type { Order } from '@/db/schema';
 import { canonicalJson } from '@/lib/canonical-json';
 import { sha256Hex } from '@/lib/ids';
@@ -10,7 +10,11 @@ import { assertBranchAccess, assertCan, resolveTenantScope } from '@/server/auth
 import type { SessionActor } from '@/server/auth/session';
 import { isUniqueViolation } from '@/server/db-errors';
 import { errors } from '@/server/errors';
-import type { CreateOrderInput, CreatePublicOrderInput } from '@/server/validation/orders';
+import type {
+  CreateOrderInput,
+  CreatePublicOrderInput,
+  CreateWebsiteOrderInput,
+} from '@/server/validation/orders';
 import { writeAuditLog } from './audit';
 import { assertCustomerLink } from './customers';
 import { deductStock } from './inventory';
@@ -54,7 +58,7 @@ interface ResolvedScope {
   readonly publicRequest: boolean;
 }
 
-type OrderInput = CreateOrderInput | CreatePublicOrderInput;
+type OrderInput = CreateOrderInput | CreatePublicOrderInput | CreateWebsiteOrderInput;
 
 export async function createStaffOrder(
   db: Database,
@@ -189,6 +193,48 @@ export async function createPublicOrder(
     tableId,
     customerId,
     source: params.input.source,
+    serviceType: params.input.serviceType,
+    actor: null,
+    publicRequest: true,
+  };
+
+  return executeCreate(db, scope, params.input, params.idempotencyKey, params.meta ?? {});
+}
+
+/**
+ * An order placed on the customer website by a signed-in customer.
+ *
+ * The branch comes from the request, the tenant from the branch, and the
+ * customer from the session - never from the body. The customer is attached to
+ * the order the same way a cashier's linked customer is, so the cashier sees it
+ * in the online-orders list and the customer sees it in their own history.
+ */
+export async function createWebsiteOrder(
+  db: Database,
+  params: {
+    tenantId: string;
+    customerId: string;
+    branchId: string;
+    input: CreateWebsiteOrderInput;
+    idempotencyKey: string;
+    meta?: RequestMeta;
+  },
+): Promise<CreateOrderResult> {
+  const branchRows = await db
+    .select()
+    .from(branches)
+    .where(and(eq(branches.id, params.branchId), eq(branches.tenantId, params.tenantId)))
+    .limit(1);
+  const branch = branchRows[0];
+  if (!branch) throw errors.notFound('That branch was not found.');
+  if (!branch.isActive) throw errors.conflict('This branch is not accepting orders right now.');
+
+  const scope: ResolvedScope = {
+    tenantId: params.tenantId,
+    branch: branch as unknown as BranchContext,
+    tableId: null,
+    customerId: params.customerId,
+    source: 'WEBSITE',
     serviceType: params.input.serviceType,
     actor: null,
     publicRequest: true,

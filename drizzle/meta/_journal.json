@@ -127,6 +127,13 @@
       "when": 1798269682364,
       "tag": "0017_foamy_talos",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798291011188,
+      "tag": "0018_amusing_bastion",
+      "breakpoints": true
     }
   ]
 }

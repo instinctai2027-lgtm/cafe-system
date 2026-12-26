@@ -225,6 +225,26 @@ paid service, a persistent worker or extra infrastructure.
 
 ## 7. Known limits / hardening left
 
+- **The customer site has its own accounts, separate from staff accounts.** A customer signs in
+  with an Egyptian mobile number and a six-digit code sent on WhatsApp through the cafe's Evolution
+  bridge. The code is stored as a hash, expires in five minutes, is consumed once, and stops after
+  five wrong attempts; a phone can ask for three codes per fifteen minutes and an address ten. The
+  customer session is its own cookie (`cms_customer`) against `customer_sessions`, and it grants
+  nothing inside the staff app - the two principals never share a session.
+- **Money and points are ledgers.** `wallets` and `loyalty_accounts` carry a balance for reading,
+  and every movement is a row in `wallet_transactions` / `loyalty_transactions` naming the balance it
+  produced, written inside the transaction that locked the account with `SELECT ... FOR UPDATE`.
+  A balance can be rebuilt from its history, and a database check refuses a negative balance even if
+  the service rule were skipped. Six concurrent debits against a balance that affords three end with
+  exactly three successes.
+- **The customer's order is priced by the server.** The cart sends product ids and quantities only;
+  tax and the branch's service charge are applied server-side, so the cart shows a subtotal and the
+  confirmation shows the real total. Payment is cash at the counter for now; the wallet payment is
+  the next step, and the API does not accept a wallet payment until that lands.
+- **`next dev` cannot be used to check client-side behaviour in a browser.** The CSP forbids
+  `unsafe-eval`, which Next's dev-mode HMR needs, so React never hydrates and clicks do nothing in
+  development. Verify against `next build && next start`. Relaxing the CSP for development only is
+  part of the deferred security work.
 - **The manager PIN is counted per branch.** A four-to-six digit PIN is a few thousand guesses, so
   `verifyManagerPin` allows 20 attempts per branch per fifteen minutes before it compares any hash.
   The counter uses its own connection rather than the order's transaction on purpose: a count that

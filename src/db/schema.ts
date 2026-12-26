@@ -75,7 +75,7 @@ export const tableStatusEnum = pgEnum('table_status', [
 
 export const stationEnum = pgEnum('station', ['KITCHEN', 'BAR', 'BAKERY', 'NONE']);
 
-export const orderSourceEnum = pgEnum('order_source', ['WAITER', 'QR', 'KIOSK', 'POS']);
+export const orderSourceEnum = pgEnum('order_source', ['WAITER', 'QR', 'KIOSK', 'POS', 'WEBSITE']);
 
 export const serviceTypeEnum = pgEnum('service_type', ['DINE_IN', 'TAKEAWAY']);
 
@@ -772,6 +772,157 @@ export const customers = pgTable(
     uniqueIndex('customers_barcode_uq').on(t.barcode),
     unique('customers_tenant_id_id_uq').on(t.tenantId, t.id),
     index('customers_tenant_name_idx').on(t.tenantId, t.name),
+  ],
+);
+
+/* -------------------------------------------------------------------------- */
+/* Customer accounts: one-time codes, wallet, loyalty points                  */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * One-time codes for the customer website.
+ *
+ * Only the hash is stored, the code expires, and a row is consumed once. A phone
+ * can ask for a new code only after the resend cooldown, which is enforced by the
+ * rate limiter rather than by a column here.
+ */
+export const customerOtps = pgTable(
+  'customer_otps',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    /** Normalised to +20XXXXXXXXXX. */
+    phone: varchar('phone', { length: 20 }).notNull(),
+    codeHash: text('code_hash').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    consumedAt: timestamp('consumed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('customer_otps_phone_idx').on(t.tenantId, t.phone, t.createdAt),
+  ],
+);
+
+/**
+ * The cafe wallet: one row per customer, and a ledger of every movement.
+ *
+ * The balance is a column for reading, and the ledger is the truth: every change
+ * is written as a row with the balance it produced, inside the same transaction
+ * that locked the wallet, so a balance can always be rebuilt from its history.
+ */
+export const wallets = pgTable(
+  'wallets',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    tenantId: uuid('tenant_id').notNull(),
+    customerId: uuid('customer_id').notNull(),
+    balanceMinor: integer('balance_minor').notNull().default(0),
+    currency: char('currency', { length: 3 }).notNull().default('EGP'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('wallets_tenant_customer_uq').on(t.tenantId, t.customerId),
+    // Composite target so the ledger can pin tenant + wallet.
+    unique('wallets_tenant_id_uq').on(t.tenantId, t.id),
+    check('wallets_balance_non_negative', sql`${t.balanceMinor} >= 0`),
+    foreignKey({
+      name: 'wallets_customer_fk',
+      columns: [t.tenantId, t.customerId],
+      foreignColumns: [customers.tenantId, customers.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+export const walletTransactions = pgTable(
+  'wallet_transactions',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    tenantId: uuid('tenant_id').notNull(),
+    walletId: uuid('wallet_id').notNull(),
+    customerId: uuid('customer_id').notNull(),
+    /** TOPUP, PAYMENT, REFUND, ADJUSTMENT */
+    kind: text('kind').notNull(),
+    /** Signed: positive credits the wallet, negative debits it. */
+    amountMinor: integer('amount_minor').notNull(),
+    balanceAfterMinor: integer('balance_after_minor').notNull(),
+    orderId: uuid('order_id'),
+    note: text('note'),
+    /** Set when the movement came from a request that could be retried. */
+    idempotencyKey: varchar('idempotency_key', { length: 80 }),
+    createdByUserId: uuid('created_by_user_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'wallet_transactions_wallet_fk',
+      columns: [t.tenantId, t.walletId],
+      foreignColumns: [wallets.tenantId, wallets.id],
+    }).onDelete('cascade'),
+    uniqueIndex('wallet_transactions_idempotency_uq')
+      .on(t.tenantId, t.idempotencyKey)
+      .where(sql`${t.idempotencyKey} IS NOT NULL`),
+    index('wallet_transactions_customer_idx').on(t.tenantId, t.customerId, t.createdAt),
+    check('wallet_transactions_amount_non_zero', sql`${t.amountMinor} <> 0`),
+    check('wallet_transactions_balance_non_negative', sql`${t.balanceAfterMinor} >= 0`),
+  ],
+);
+
+/** Loyalty points: an account per customer and a ledger, same shape as the wallet. */
+export const loyaltyAccounts = pgTable(
+  'loyalty_accounts',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    tenantId: uuid('tenant_id').notNull(),
+    customerId: uuid('customer_id').notNull(),
+    pointsBalance: integer('points_balance').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('loyalty_accounts_tenant_customer_uq').on(t.tenantId, t.customerId),
+    unique('loyalty_accounts_tenant_id_uq').on(t.tenantId, t.id),
+    check('loyalty_accounts_balance_non_negative', sql`${t.pointsBalance} >= 0`),
+    foreignKey({
+      name: 'loyalty_accounts_customer_fk',
+      columns: [t.tenantId, t.customerId],
+      foreignColumns: [customers.tenantId, customers.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+export const loyaltyTransactions = pgTable(
+  'loyalty_transactions',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    tenantId: uuid('tenant_id').notNull(),
+    accountId: uuid('account_id').notNull(),
+    customerId: uuid('customer_id').notNull(),
+    /** EARN, REDEEM, ADJUST, REVERSE */
+    kind: text('kind').notNull(),
+    points: integer('points').notNull(),
+    balanceAfter: integer('balance_after').notNull(),
+    orderId: uuid('order_id'),
+    note: text('note'),
+    idempotencyKey: varchar('idempotency_key', { length: 80 }),
+    createdByUserId: uuid('created_by_user_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'loyalty_transactions_account_fk',
+      columns: [t.tenantId, t.accountId],
+      foreignColumns: [loyaltyAccounts.tenantId, loyaltyAccounts.id],
+    }).onDelete('cascade'),
+    uniqueIndex('loyalty_transactions_idempotency_uq')
+      .on(t.tenantId, t.idempotencyKey)
+      .where(sql`${t.idempotencyKey} IS NOT NULL`),
+    index('loyalty_transactions_customer_idx').on(t.tenantId, t.customerId, t.createdAt),
+    check('loyalty_transactions_points_non_zero', sql`${t.points} <> 0`),
+    check('loyalty_transactions_balance_non_negative', sql`${t.balanceAfter} >= 0`),
   ],
 );
 

@@ -3,7 +3,10 @@ import { eq } from 'drizzle-orm';
 import { getDb } from '@/db';
 import { branches, organizations } from '@/db/schema';
 import { getBranchMenu } from '@/server/services/menu';
+import { cookies } from 'next/headers';
 import { getLocale } from '@/lib/i18n/server';
+import { CUSTOMER_COOKIE, resolveCustomerSession } from '@/server/services/customer-auth';
+import { CustomerCart } from '@/components/customer-cart';
 import { translate } from '@/lib/i18n/dictionary';
 import { formatMoney } from '@/lib/ui/format';
 
@@ -55,6 +58,20 @@ export default async function ShopBranchPage({ params }: { params: Promise<{ bra
 
   const menu = await getBranchMenu(db, { tenantId: branch.tenantId, branchId: branch.id });
 
+  // A signed-in customer can order from this page; everyone else still sees the
+  // menu, because ordering needs an account to attach the order to.
+  const cookieStore = await cookies();
+  const customerToken = cookieStore.get(CUSTOMER_COOKIE)?.value;
+  const customer = customerToken ? await resolveCustomerSession(db, customerToken) : null;
+  const orderableProducts = menu.categories
+    .flatMap((category) => category.products)
+    .filter((product) => product.isAvailable && !product.is86)
+    .map((product) => ({
+      id: product.id,
+      name: locale === 'ar' ? (product.nameAr ?? product.name) : product.name,
+      priceMinor: product.priceMinor,
+    }));
+
   return (
     <main className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-8">
       <header className="flex flex-col gap-1">
@@ -99,14 +116,20 @@ export default async function ShopBranchPage({ params }: { params: Promise<{ bra
        * site does not offer an order button that the workflow would not accept.
        * A "call the waiter" action is a separate feature, not a relabel of this.
        */}
-      {branch.serviceMode === 'SELF_SERVICE' ? (
+      {customer ? (
+        <CustomerCart
+          branchId={branch.id}
+          products={orderableProducts}
+          currency={branch.currency}
+        />
+      ) : (
         <Link
-          href="/shop"
+          href={`/c/login?branch=${branch.id}`}
           className="self-center rounded-xl bg-neutral-900 px-5 py-3 text-sm font-medium text-white"
         >
-          {t('shop.orderAtTable')}
+          {t('c.signInToOrder')}
         </Link>
-      ) : null}
+      )}
     </main>
   );
 }

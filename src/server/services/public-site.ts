@@ -19,6 +19,19 @@ export interface PublicOrganization {
   readonly currency: string;
 }
 
+/** An active branch by id, with the tenant it belongs to. */
+export async function getBranchForPublicSite(
+  db: Db,
+  branchId: string,
+): Promise<{ id: string; tenantId: string; name: string } | null> {
+  const rows = await db
+    .select({ id: branches.id, tenantId: branches.tenantId, name: branches.name })
+    .from(branches)
+    .where(and(eq(branches.id, branchId), eq(branches.isActive, true)))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
 export interface PublicBranch {
   readonly id: string;
   readonly name: string;

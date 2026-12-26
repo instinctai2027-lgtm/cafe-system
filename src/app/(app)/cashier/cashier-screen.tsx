@@ -55,6 +55,12 @@ export function CashierScreen({
   // A barcode scanner types the order number and presses Enter, so the field is
   // just a filter: no new endpoint, no new permission.
   const [scan, setScan] = useState('');
+  /**
+   * Two jobs on one screen: taking money for a customer standing at the till,
+   * and settling the orders that came in through the customer website. The
+   * switch keeps them apart instead of stacking both lists on top of each other.
+   */
+  const [mode, setMode] = useState<'CASHIER' | 'ONLINE'>('CASHIER');
   const [countedInput, setCountedInput] = useState('');
   const [managerPin, setManagerPin] = useState('');
   const [zReport, setZReport] = useState<Record<string, unknown> | null>(null);
@@ -392,10 +398,32 @@ export function CashierScreen({
         )}
       </div>
 
+      <div role="tablist" aria-label={t('cashier.modeCashier')} className="flex w-fit gap-1 rounded-xl border border-neutral-200 bg-white p-1">
+        {(['CASHIER', 'ONLINE'] as const).map((value) => (
+          <button
+            key={value}
+            type="button"
+            role="tab"
+            aria-selected={mode === value}
+            onClick={() => setMode(value)}
+            className={`rounded-lg px-3 py-1.5 text-sm font-medium ${
+              mode === value ? 'bg-neutral-900 text-white' : 'text-neutral-600 hover:bg-neutral-50'
+            }`}
+          >
+            {value === 'CASHIER' ? t('cashier.modeCashier') : t('cashier.modeOnline')}
+            {value === 'ONLINE' && onlineOrders.length > 0 ? (
+              <span className={`ms-1.5 rounded-full px-1.5 text-[11px] ${mode === value ? 'bg-white/20' : 'bg-neutral-100'}`}>
+                {onlineOrders.length}
+              </span>
+            ) : null}
+          </button>
+        ))}
+      </div>
+
       {message ? <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{message}</p> : null}
       {error ? <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
 
-      {onlineOrders.length > 0 ? (
+      {mode === 'ONLINE' ? (
         <section className="rounded-xl border border-neutral-200 bg-white">
           <header className="flex items-center justify-between border-b border-neutral-100 px-3 py-2">
             <span className="text-sm font-semibold">{t('cashier.onlineOrdersTitle')}</span>
@@ -404,6 +432,9 @@ export function CashierScreen({
             </span>
           </header>
           <ul className="divide-y divide-neutral-100">
+            {onlineOrders.length === 0 ? (
+              <li className="px-3 py-8 text-center text-sm text-neutral-400">{t('cashier.nothingToSettle')}</li>
+            ) : null}
             {onlineOrders.filter((order) => !scan || String(order.orderNumber).includes(scan)).map((order) => (
               <li key={order.id} className="flex items-center justify-between gap-3 px-3 py-2.5">
                 <span>
@@ -429,6 +460,7 @@ export function CashierScreen({
         </section>
       ) : null}
 
+      {mode === 'CASHIER' ? (
       <div className="flex flex-wrap items-center gap-2">
         <input
           value={scan}
@@ -449,8 +481,9 @@ export function CashierScreen({
           </button>
         ) : null}
       </div>
+      ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
+      <div className={mode === 'CASHIER' ? 'grid gap-4 lg:grid-cols-[1fr_20rem]' : 'hidden'}>
         <section className="rounded-xl border border-neutral-200 bg-white">
           <header className="border-b border-neutral-100 px-3 py-2 text-sm font-semibold">{t('cashier.openOrdersTitle')}</header>
           <ul className="divide-y divide-neutral-100">

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { apiFetch } from '@/lib/ui/api';
 import { useI18n } from '@/lib/i18n/client';
 import { errorMessage } from '@/lib/ui/error-message';
@@ -93,34 +94,64 @@ export function ManagerCalls({
   return (
     <div className="flex flex-wrap items-center gap-2">
       {canCall ? (
-        confirming ? (
-          <span className="flex items-center gap-1 rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-900 ring-1 ring-amber-200">
-            {t('call.confirm')}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void raise()}
-              className="rounded bg-neutral-900 px-2 py-0.5 text-white disabled:opacity-50"
-            >
-              {t('call.yes')}
-            </button>
-            <button type="button" onClick={() => setConfirming(false)} className="rounded px-2 py-0.5 ring-1 ring-amber-300">
-              {t('common.cancel')}
-            </button>
-          </span>
-        ) : (
-          <button
-            type="button"
-            onClick={() => {
-              setMessage(null);
-              setConfirming(true);
-            }}
-            className="rounded-md border border-neutral-300 px-2.5 py-1 text-xs font-medium"
-          >
-            {t('call.button')}
-          </button>
-        )
+        <button
+          type="button"
+          onClick={() => {
+            setMessage(null);
+            setConfirming(true);
+          }}
+          className="rounded-md border border-neutral-300 px-2.5 py-1 text-xs font-medium"
+        >
+          {t('call.button')}
+        </button>
       ) : null}
+
+      {/*
+       * A real dialog in the middle of the screen, not a strip inside the header.
+       * This action pages a person, so it has to be read before it is done: a title,
+       * a full sentence saying what will happen, and two buttons big enough to hit
+       * deliberately on a tablet.
+       */}
+      {/*
+       * Rendered into the body, not into the header: the header carries a
+       * backdrop-blur, which makes it the containing block for a fixed child, and
+       * the dialog was being clipped to the height of the header strip.
+       */}
+      {confirming && typeof document !== 'undefined'
+        ? createPortal(
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/40 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="call-manager-title"
+            className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl"
+          >
+            <h2 id="call-manager-title" className="text-lg font-semibold">
+              {t('call.title')}
+            </h2>
+            <p className="mt-2 text-sm leading-6 text-neutral-600">{t('call.confirm')}</p>
+            <div className="mt-5 flex flex-col gap-2 sm:flex-row">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void raise()}
+                className="flex-1 rounded-xl bg-neutral-900 px-4 py-3 text-sm font-medium text-white disabled:opacity-50"
+              >
+                {t('call.yes')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirming(false)}
+                className="flex-1 rounded-xl border border-neutral-300 px-4 py-3 text-sm font-medium"
+              >
+                {t('common.cancel')}
+              </button>
+            </div>
+          </div>
+        </div>,
+            document.body,
+          )
+        : null}
 
       {canAnswer ? (
         <button

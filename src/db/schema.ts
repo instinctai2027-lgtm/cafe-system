@@ -135,6 +135,10 @@ export const serviceModeEnum = pgEnum('service_mode', ['WAITER_SERVICE', 'SELF_S
 
 export const customerStatusEnum = pgEnum('customer_status', ['ACTIVE', 'SUSPENDED']);
 
+export const messageChannelEnum = pgEnum('message_channel', ['WHATSAPP', 'SMS']);
+export const campaignStatusEnum = pgEnum('campaign_status', ['DRAFT', 'QUEUED', 'SENDING', 'DONE', 'CANCELLED']);
+export const recipientStatusEnum = pgEnum('recipient_status', ['PENDING', 'SENT', 'FAILED', 'SKIPPED']);
+
 export const outboxStatusEnum = pgEnum('outbox_status', [
   'PENDING',
   'PROCESSING',
@@ -752,6 +756,12 @@ export const customers = pgTable(
      */
     barcode: varchar('barcode', { length: 32 }).notNull(),
     status: customerStatusEnum('status').notNull().default('ACTIVE'),
+    /**
+     * A person who asked for no marketing messages. Checked at send time, not at
+     * list time, so somebody who opts out after a campaign was queued is still
+     * skipped.
+     */
+    marketingOptOut: boolean('marketing_opt_out').notNull().default(false),
     /** Which staff account created it: the cashier at the counter, usually. */
     createdByUserId: uuid('created_by_user_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -762,6 +772,68 @@ export const customers = pgTable(
     uniqueIndex('customers_barcode_uq').on(t.barcode),
     unique('customers_tenant_id_id_uq').on(t.tenantId, t.id),
     index('customers_tenant_name_idx').on(t.tenantId, t.name),
+  ],
+);
+
+/* -------------------------------------------------------------------------- */
+/* Campaigns                                                                  */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * A message to customers: one person, a chosen set, or everybody.
+ *
+ * The campaign is the message and the audience; each recipient is its own row so
+ * a broadcast has a per-person outcome instead of one boolean for the whole run.
+ * Sending is deliberately slow and resumable - a batch at a time, spaced out -
+ * because a WhatsApp number that blasts hundreds of messages in a minute gets
+ * banned, and the ban would take the OTP path down with it.
+ */
+export const messageCampaigns = pgTable(
+  'message_campaigns',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    channel: messageChannelEnum('channel').notNull().default('WHATSAPP'),
+    body: text('body').notNull(),
+    status: campaignStatusEnum('status').notNull().default('DRAFT'),
+    createdByUserId: uuid('created_by_user_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('message_campaigns_tenant_id_id_uq').on(t.tenantId, t.id),
+    index('message_campaigns_tenant_created_idx').on(t.tenantId, t.createdAt),
+  ],
+);
+
+export const messageRecipients = pgTable(
+  'message_recipients',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    campaignId: uuid('campaign_id').notNull(),
+    customerId: uuid('customer_id'),
+    /** The number as it was at queue time: a later correction must not redirect it. */
+    phone: varchar('phone', { length: 20 }).notNull(),
+    status: recipientStatusEnum('status').notNull().default('PENDING'),
+    attempts: integer('attempts').notNull().default(0),
+    lastError: text('last_error'),
+    providerMessageId: text('provider_message_id'),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('message_recipients_campaign_phone_uq').on(t.campaignId, t.phone),
+    index('message_recipients_status_idx').on(t.tenantId, t.status),
+    foreignKey({
+      name: 'message_recipients_campaign_fk',
+      columns: [t.tenantId, t.campaignId],
+      foreignColumns: [messageCampaigns.tenantId, messageCampaigns.id],
+    }).onDelete('cascade'),
   ],
 );
 

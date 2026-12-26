@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getDb } from '@/db';
 import { resolveSession, SESSION_COOKIE, type SessionActor } from './session';
+import { applyPlatformScope } from './platform-scope';
 import { hasPermission, type Permission } from './permissions';
 
 /**
@@ -14,7 +15,11 @@ export async function getPageActor(): Promise<SessionActor | null> {
   const store = await cookies();
   const token = store.get(SESSION_COOKIE)?.value;
   if (!token) return null;
-  return resolveSession(getDb(), token);
+  const actor = await resolveSession(getDb(), token);
+  if (!actor) return null;
+  // A platform administrator works on one organisation at a time; the choice
+  // comes from the selector, never from the request.
+  return applyPlatformScope(actor);
 }
 
 export async function requirePageActor(): Promise<SessionActor> {

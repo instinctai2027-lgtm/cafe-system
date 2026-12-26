@@ -29,6 +29,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // An account whose password was chosen by somebody else stays on the
   // change-password screen until it sets its own.
   if (actor.mustChangePassword) redirect('/account/password');
+  // A platform administrator belongs to no organisation, so the tenant screens
+  // need to know which one they are working on before anything is loaded.
+  if (actor.isPlatformAdmin && !actor.tenantId) redirect('/select-organization');
   const locale = await getLocale();
   const items = NAV.filter((item) => hasPermission(actor, item.permission));
   const permissionCount = permissionsFor(actor.roles).size;

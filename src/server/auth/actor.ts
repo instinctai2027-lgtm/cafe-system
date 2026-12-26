@@ -5,6 +5,7 @@ import {
   resolveSession,
   type SessionActor,
 } from './session';
+import { applyPlatformScope } from './platform-scope';
 import { hasPermission, requirePermission, type Permission } from './permissions';
 
 /**
@@ -27,7 +28,7 @@ export async function requireActorFromRequest(
 ): Promise<SessionActor> {
   const actor = await resolveActorFromRequest(db, request);
   if (!actor) throw errors.unauthenticated();
-  return actor;
+  return applyPlatformScope(actor);
 }
 
 /**

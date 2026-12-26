@@ -187,6 +187,9 @@ export async function acknowledgeCall(
 
 /** Used by the nav button to show a count without loading the list. */
 export async function countOpenCalls(db: Database, params: { actor: SessionActor }): Promise<number> {
+  // A platform administrator who has not picked an organisation yet has no
+  // calls to count; the shell must still render so the selector can appear.
+  if (!params.actor.tenantId && params.actor.isPlatformAdmin) return 0;
   const tenantId = resolveTenantScope(params.actor, params.actor.tenantId);
   if (!hasPermission(params.actor, 'admin:manage')) return 0;
   const rows = await db

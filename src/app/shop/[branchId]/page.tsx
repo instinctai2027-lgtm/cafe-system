@@ -36,6 +36,7 @@ export default async function ShopBranchPage({ params }: { params: Promise<{ bra
       serviceMode: branches.serviceMode,
       isActive: branches.isActive,
       organizationName: organizations.name,
+      organizationSlug: organizations.slug,
     })
     .from(branches)
     .innerJoin(organizations, eq(organizations.id, branches.tenantId))
@@ -58,7 +59,12 @@ export default async function ShopBranchPage({ params }: { params: Promise<{ bra
     <main className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-8">
       <header className="flex flex-col gap-1">
         {/* The cafe first, the branch under it: a customer needs to know where they are. */}
-        <span className="text-sm font-medium text-neutral-500">{branch.organizationName}</span>
+        <Link
+          href={`/shop/o/${branch.organizationSlug}`}
+          className="text-sm font-medium text-neutral-500 hover:text-neutral-700"
+        >
+          {branch.organizationName}
+        </Link>
         <h1 className="text-2xl font-semibold">{branch.name}</h1>
         <p className="text-sm text-neutral-500">
           {branch.serviceMode === 'SELF_SERVICE' ? t('shop.selfService') : t('shop.waiterService')}

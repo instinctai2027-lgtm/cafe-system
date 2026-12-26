@@ -12,7 +12,10 @@ const createSchema = z
     email: z.string().email(),
     fullName: z.string().min(2),
     password: z.string().min(10),
-    roleCode: z.enum(['BRANCH_MANAGER', 'CASHIER', 'WAITER', 'BARISTA']),
+    // OWNER is allowed here because the service enforces who may grant it: only
+    // an existing owner or a platform administrator. Without it the screen showed
+    // the option and the server refused it.
+    roleCode: z.enum(['OWNER', 'BRANCH_MANAGER', 'CASHIER', 'WAITER', 'BARISTA']),
     branchId: z.string().uuid().nullable(),
     pin: z.string().regex(/^\d{4,6}$/).nullable().optional(),
   })

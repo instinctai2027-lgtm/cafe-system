@@ -66,7 +66,6 @@ export function PosScreen({
   onlineOrders,
   shiftId,
   canDiscount,
-  canSeeDrawerTotals,
   pointValueMinor,
   maxRedeemBp,
 }: {
@@ -80,8 +79,6 @@ export function PosScreen({
   onlineOrders: PosOrderLine[];
   shiftId: string | null;
   canDiscount: boolean;
-  /** Managers and owners may see what the drawer should hold; the counter may not. */
-  canSeeDrawerTotals: boolean;
   pointValueMinor: number;
   maxRedeemBp: number;
 }) {
@@ -413,6 +410,13 @@ export function PosScreen({
               </label>
               <button
                 type="button"
+                onClick={() => setShowDrawer((current) => !current)}
+                className="rounded-md border border-neutral-300 px-2.5 py-2 text-xs font-medium text-neutral-700"
+              >
+                {t('cashier.cashMovements')} · {movements.length}
+              </button>
+              <button
+                type="button"
                 disabled={closing || countedCash === ''}
                 onClick={() => {
                   setClosing(true);
@@ -487,145 +491,97 @@ export function PosScreen({
         </div>
       </div>
 
-      {shift ? (
+      {shift && showDrawer ? (
         <div className="rounded-xl border border-neutral-200 bg-white px-3 py-2 text-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <span className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
-                {t('cashier.drawer')}
-              </span>
-              {canSeeDrawerTotals ? (
-                <>
-                  <span>
-                    {t('cashier.expectedNow')}:{' '}
-                    <bdi className="font-semibold">{formatMoney(cashSummary?.expectedCashMinor ?? 0, currency)}</bdi>
+          {movements.length === 0 ? (
+            <p className="text-xs text-neutral-500">{t('cashier.noMovements')}</p>
+          ) : (
+            <ul className="divide-y divide-neutral-100 text-xs">
+              {movements.map((movement) => (
+                <li key={movement.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1">
+                  <span className="text-neutral-500">
+                    {new Date(movement.createdAt).toLocaleTimeString(undefined, {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
                   </span>
-                  {cashSummary ? (
-                    <span className="text-[11px] text-neutral-500">
-                      {t('cashier.cashBreakdown', {
-                        // Each amount is isolated left to right: inside an Arabic
-                        // sentence the bidi algorithm otherwise puts the currency
-                        // before the number and the line reads backwards.
-                        sales: `\u2066${formatMoney(cashSummary.cashSalesMinor, currency)}\u2069`,
-                        deposits: `\u2066${formatMoney(cashSummary.depositsMinor, currency)}\u2069`,
-                        expenses: `\u2066${formatMoney(cashSummary.expensesMinor, currency)}\u2069`,
-                        withdrawals: `\u2066${formatMoney(cashSummary.withdrawalsMinor, currency)}\u2069`,
-                      })}
-                    </span>
-                  ) : null}
-                </>
-              ) : (
-                // The counter records movements and counts the drawer without
-                // being told the answer first.
-                <span className="text-[11px] text-neutral-500">{t('cashier.countBlindHint')}</span>
-              )}
-            </div>
+                  <span className="font-medium">
+                    {movement.kind === 'EXPENSE'
+                      ? t('cashier.movementExpense')
+                      : movement.kind === 'WITHDRAWAL'
+                        ? t('cashier.movementWithdrawal')
+                        : t('cashier.movementDeposit')}
+                  </span>
+                  <span className="text-neutral-600">{movement.reason}</span>
+                  <bdi className={movement.kind === 'DEPOSIT' ? 'text-green-700' : 'text-red-700'}>
+                    {movement.kind === 'DEPOSIT' ? '+' : '−'}
+                    {formatMoney(movement.amountMinor, currency)}
+                  </bdi>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div className="mt-2 flex flex-wrap items-end gap-2">
+            <label className="flex flex-col gap-0.5 text-[10px] text-neutral-500">
+              {t('cashier.cashMovements')}
+              <select
+                value={movementKind}
+                onChange={(event) => setMovementKind(event.target.value as 'EXPENSE' | 'WITHDRAWAL' | 'DEPOSIT')}
+                className="rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+              >
+                <option value="EXPENSE">{t('cashier.movementExpense')}</option>
+                <option value="WITHDRAWAL">{t('cashier.movementWithdrawal')}</option>
+                <option value="DEPOSIT">{t('cashier.movementDeposit')}</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-0.5 text-[10px] text-neutral-500">
+              {t('cashier.movementAmount')}
+              <input
+                className="w-24 rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                inputMode="decimal"
+                value={movementAmount}
+                onChange={(event) => setMovementAmount(event.target.value)}
+              />
+            </label>
+            <label className="flex flex-col gap-0.5 text-[10px] text-neutral-500">
+              {t('cashier.movementReason')}
+              <input
+                className="w-48 rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                value={movementReason}
+                onChange={(event) => setMovementReason(event.target.value.slice(0, 280))}
+              />
+            </label>
             <button
               type="button"
-              onClick={() => setShowDrawer((current) => !current)}
-              className="rounded-md border border-neutral-300 px-2.5 py-1 text-xs font-medium text-neutral-700"
+              disabled={savingMovement || movementAmount === '' || movementReason.trim().length < 3}
+              onClick={() => {
+                const amountMinor = Math.round(Number(movementAmount) * 100) || 0;
+                if (amountMinor <= 0) return;
+                setSavingMovement(true);
+                setNotice(null);
+                void apiFetch<{ movements: CashMovement[]; summary: CashSummary | null }>(
+                  `/api/shifts/${shift}/cash-movements`,
+                  {
+                    method: 'POST',
+                    body: JSON.stringify({ kind: movementKind, amountMinor, reason: movementReason.trim() }),
+                  },
+                )
+                  .then((data) => {
+                    setMovements(data.movements);
+                    setCashSummary(data.summary);
+                    setMovementAmount('');
+                    setMovementReason('');
+                    setNotice({ tone: 'ok', text: t('cashier.movementSaved') });
+                  })
+                  .catch((caught) => setNotice({ tone: 'error', text: errorMessage(caught, t, 'error.unknown') }))
+                  .finally(() => setSavingMovement(false));
+              }}
+              className="rounded-md border border-neutral-900 px-3 py-1.5 text-xs font-medium text-neutral-900 disabled:opacity-50"
             >
-              {t('cashier.cashMovements')} · {movements.length}
+              {t('cashier.addMovement')}
             </button>
           </div>
-
-          {showDrawer ? (
-            <div className="mt-2 space-y-2">
-              {movements.length === 0 ? (
-                <p className="text-xs text-neutral-500">{t('cashier.noMovements')}</p>
-              ) : (
-                <ul className="divide-y divide-neutral-100 text-xs">
-                  {movements.map((movement) => (
-                    <li key={movement.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1">
-                      <span className="text-neutral-500">
-                        {new Date(movement.createdAt).toLocaleTimeString(undefined, {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </span>
-                      <span className="font-medium">
-                        {movement.kind === 'EXPENSE'
-                          ? t('cashier.movementExpense')
-                          : movement.kind === 'WITHDRAWAL'
-                            ? t('cashier.movementWithdrawal')
-                            : t('cashier.movementDeposit')}
-                      </span>
-                      <span className="text-neutral-600">{movement.reason}</span>
-                      <bdi className={movement.kind === 'DEPOSIT' ? 'text-green-700' : 'text-red-700'}>
-                        {movement.kind === 'DEPOSIT' ? '+' : '−'}
-                        {formatMoney(movement.amountMinor, currency)}
-                      </bdi>
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              <div className="flex flex-wrap items-end gap-2">
-                <label className="flex flex-col gap-0.5 text-[10px] text-neutral-500">
-                  {t('cashier.cashMovements')}
-                  <select
-                    value={movementKind}
-                    onChange={(event) =>
-                      setMovementKind(event.target.value as 'EXPENSE' | 'WITHDRAWAL' | 'DEPOSIT')
-                    }
-                    className="rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
-                  >
-                    <option value="EXPENSE">{t('cashier.movementExpense')}</option>
-                    <option value="WITHDRAWAL">{t('cashier.movementWithdrawal')}</option>
-                    <option value="DEPOSIT">{t('cashier.movementDeposit')}</option>
-                  </select>
-                </label>
-                <label className="flex flex-col gap-0.5 text-[10px] text-neutral-500">
-                  {t('cashier.movementAmount')}
-                  <input
-                    className="w-24 rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
-                    inputMode="decimal"
-                    value={movementAmount}
-                    onChange={(event) => setMovementAmount(event.target.value)}
-                  />
-                </label>
-                <label className="flex flex-col gap-0.5 text-[10px] text-neutral-500">
-                  {t('cashier.movementReason')}
-                  <input
-                    className="w-48 rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
-                    value={movementReason}
-                    onChange={(event) => setMovementReason(event.target.value.slice(0, 280))}
-                  />
-                </label>
-                <button
-                  type="button"
-                  disabled={savingMovement || movementAmount === '' || movementReason.trim().length < 3}
-                  onClick={() => {
-                    const amountMinor = Math.round(Number(movementAmount) * 100) || 0;
-                    if (amountMinor <= 0) return;
-                    setSavingMovement(true);
-                    setNotice(null);
-                    void apiFetch<{ movements: CashMovement[]; summary: CashSummary }>(
-                      `/api/shifts/${shift}/cash-movements`,
-                      {
-                        method: 'POST',
-                        body: JSON.stringify({ kind: movementKind, amountMinor, reason: movementReason.trim() }),
-                      },
-                    )
-                      .then((data) => {
-                        setMovements(data.movements);
-                        setCashSummary(data.summary);
-                        setMovementAmount('');
-                        setMovementReason('');
-                        setNotice({ tone: 'ok', text: t('cashier.movementSaved') });
-                      })
-                      .catch((caught) =>
-                        setNotice({ tone: 'error', text: errorMessage(caught, t, 'error.unknown') }),
-                      )
-                      .finally(() => setSavingMovement(false));
-                  }}
-                  className="rounded-md border border-neutral-900 px-3 py-1.5 text-xs font-medium text-neutral-900 disabled:opacity-50"
-                >
-                  {t('cashier.addMovement')}
-                </button>
-              </div>
-            </div>
-          ) : null}
         </div>
       ) : null}
 
@@ -635,19 +591,15 @@ export function PosScreen({
             {t('cashier.zReport')}
           </p>
           <div className="flex flex-wrap gap-4">
-            {canSeeDrawerTotals ? (
-              <span>
-                {t('cashier.expectedCash')}: <bdi>{formatMoney(zReport.expectedCashMinor, currency)}</bdi>
-              </span>
-            ) : null}
+            <span>
+              {t('cashier.expectedCash')}: <bdi>{formatMoney(zReport.expectedCashMinor, currency)}</bdi>
+            </span>
             <span>
               {t('cashier.countedCash')}: <bdi>{formatMoney(zReport.countedCashMinor, currency)}</bdi>
             </span>
-            {canSeeDrawerTotals ? (
-              <span className={zReport.varianceMinor === 0 ? 'text-emerald-700' : 'text-red-700'}>
-                {t('cashier.variance')}: <bdi>{formatMoney(zReport.varianceMinor, currency)}</bdi>
-              </span>
-            ) : null}
+            <span className={zReport.varianceMinor === 0 ? 'text-emerald-700' : 'text-red-700'}>
+              {t('cashier.variance')}: <bdi>{formatMoney(zReport.varianceMinor, currency)}</bdi>
+            </span>
           </div>
         </div>
       ) : null}

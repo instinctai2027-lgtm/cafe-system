@@ -97,7 +97,6 @@ export default async function CashierPage({
       onlineOrders={lines.filter((line) => onlineOrders.orders.some((order) => order.id === line.id))}
       shiftId={shift?.id ?? null}
       canDiscount={can(actor, 'order:discount', branch.id)}
-      canSeeDrawerTotals={can(actor, 'report:read', branch.id)}
       pointValueMinor={branch.loyaltyPointValueMinor}
       maxRedeemBp={branch.loyaltyMaxRedeemBp}
     />

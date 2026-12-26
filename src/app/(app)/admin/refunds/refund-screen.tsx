@@ -104,7 +104,7 @@ export function RefundScreen({
                     </span>
                     <span className="text-neutral-600">{t(`payment.${payment.method}` as 'payment.CASH')}</span>
                     <span className="text-neutral-500">
-                      {new Date(payment.createdAt).toLocaleString(undefined, {
+                      {new Date(payment.createdAt).toLocaleString('en-GB', {
                         day: '2-digit',
                         month: '2-digit',
                         year: 'numeric',

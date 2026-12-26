@@ -84,6 +84,10 @@ export function PosScreen({
   const [shift, setShift] = useState<string | null>(shiftId);
   const [floatInput, setFloatInput] = useState('0');
   const [openingShift, setOpeningShift] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const [countedCash, setCountedCash] = useState('');
+  const [managerPin, setManagerPin] = useState('');
+  const [zReport, setZReport] = useState<{ expectedCashMinor: number; countedCashMinor: number; varianceMinor: number } | null>(null);
   const [account, setAccount] = useState<{ walletBalanceMinor: number; points: number } | null>(null);
   const [pointsInput, setPointsInput] = useState('');
   const [draft, setDraft] = useState<{
@@ -325,7 +329,57 @@ export function PosScreen({
             </button>
           </div>
           {shift ? (
-            <span className="text-xs text-emerald-700">{t('cashier.shiftOpened')}</span>
+            <div className="flex items-end gap-1">
+              <label className="flex flex-col gap-0.5 text-[10px] text-neutral-500">
+                {t('cashier.countedCash')}
+                <input
+                  className="w-24 rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                  inputMode="decimal"
+                  value={countedCash}
+                  onChange={(event) => setCountedCash(event.target.value)}
+                />
+              </label>
+              <label className="flex flex-col gap-0.5 text-[10px] text-neutral-500">
+                {t('cashier.managerPin')}
+                <input
+                  className="w-20 rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                  inputMode="numeric"
+                  value={managerPin}
+                  onChange={(event) => setManagerPin(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                />
+              </label>
+              <button
+                type="button"
+                disabled={closing || countedCash === ''}
+                onClick={() => {
+                  setClosing(true);
+                  setNotice(null);
+                  void apiFetch<{
+                    shift: { expectedCashMinor: number; countedCashMinor: number; varianceMinor: number };
+                  }>(`/api/shifts/${shift}/close`, {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      countedCashMinor: Math.max(0, Math.round(Number(countedCash) * 100) || 0),
+                      ...(managerPin ? { managerPin } : {}),
+                    }),
+                  })
+                    .then((data) => {
+                      setZReport(data.shift);
+                      setShift(null);
+                      setCountedCash('');
+                      setManagerPin('');
+                      setNotice({ tone: 'ok', text: t('cashier.shiftClosed') });
+                    })
+                    .catch((caught) =>
+                      setNotice({ tone: 'error', text: errorMessage(caught, t, 'error.unknown') }),
+                    )
+                    .finally(() => setClosing(false));
+                }}
+                className="rounded-md border border-neutral-900 px-3 py-2 text-xs font-medium text-neutral-900 disabled:opacity-50"
+              >
+                {t('cashier.closeShift')}
+              </button>
+            </div>
           ) : (
             <div className="flex items-end gap-1">
               <label className="flex flex-col gap-0.5 text-[10px] text-neutral-500">
@@ -364,6 +418,25 @@ export function PosScreen({
           )}
         </div>
       </div>
+
+      {zReport ? (
+        <div className="rounded-xl border border-neutral-200 bg-white p-3 text-sm">
+          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+            {t('cashier.zReport')}
+          </p>
+          <div className="flex flex-wrap gap-4">
+            <span>
+              {t('cashier.expectedCash')}: <bdi>{formatMoney(zReport.expectedCashMinor, currency)}</bdi>
+            </span>
+            <span>
+              {t('cashier.countedCash')}: <bdi>{formatMoney(zReport.countedCashMinor, currency)}</bdi>
+            </span>
+            <span className={zReport.varianceMinor === 0 ? 'text-emerald-700' : 'text-red-700'}>
+              {t('cashier.variance')}: <bdi>{formatMoney(zReport.varianceMinor, currency)}</bdi>
+            </span>
+          </div>
+        </div>
+      ) : null}
 
       {notice ? (
         <p

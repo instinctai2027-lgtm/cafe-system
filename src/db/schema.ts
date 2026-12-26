@@ -685,6 +685,45 @@ export const recipes = pgTable(
 );
 
 /* -------------------------------------------------------------------------- */
+/* Messaging                                                                  */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * How this organisation sends messages to its customers.
+ *
+ * One row per tenant, editable from the admin screen rather than from environment
+ * variables, because the WhatsApp bridge he runs is a container on his own PC
+ * behind a free tunnel whose address changes every restart: a changed URL must be
+ * a settings edit, not a deploy.
+ *
+ * The API key is stored here and never returned to a browser. `dryRun` defaults
+ * to true: until somebody deliberately turns it off, every send is recorded as
+ * skipped, so developing this feature cannot message a real customer by accident.
+ */
+export const messagingSettings = pgTable(
+  'messaging_settings',
+  {
+    tenantId: uuid('tenant_id')
+      .primaryKey()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    /** Which channel is wired. SMS stays off until he buys a provider. */
+    whatsappEnabled: boolean('whatsapp_enabled').notNull().default(false),
+    smsEnabled: boolean('sms_enabled').notNull().default(false),
+    /** Evolution API base URL, e.g. the current ngrok address. */
+    evolutionBaseUrl: text('evolution_base_url'),
+    evolutionInstance: text('evolution_instance'),
+    /** Write-only from the screen's point of view; never serialized back out. */
+    evolutionApiKey: text('evolution_api_key'),
+    /** Nothing is actually sent while this is true, and it is true by default. */
+    dryRun: boolean('dry_run').notNull().default(true),
+    /** Numbers a real send is allowed to reach while the bridge is being tested. */
+    testRecipients: text('test_recipients').array().notNull().default(sql`ARRAY[]::text[]`),
+    updatedByUserId: uuid('updated_by_user_id'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+);
+
+/* -------------------------------------------------------------------------- */
 /* Customers                                                                  */
 /* -------------------------------------------------------------------------- */
 

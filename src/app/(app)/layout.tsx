@@ -18,6 +18,7 @@ const NAV = [
   { href: '/admin', key: 'nav.admin' as const, permission: 'menu:manage' as const },
   { href: '/admin/discount-codes', key: 'nav.codes' as const, permission: 'admin:manage' as const },
   { href: '/reports', key: 'nav.reports' as const, permission: 'report:read' as const },
+  { href: '/admin/messaging', key: 'nav.messaging' as const, permission: 'admin:manage' as const },
 ];
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {

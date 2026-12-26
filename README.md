@@ -302,6 +302,22 @@ paid service, a persistent worker or extra infrastructure.
   `SELF_SERVICE`, defaulting to waiter so existing branches behave exactly as
   before. A self-service branch's floor screen says orders are taken at the
   cashier instead of showing tables; the mode is set on `/admin/branches`.
+- **Messages go through one sender, and send nothing by default.** `sendMessage` is
+  the only way anything reaches a customer: it reads the organisation's settings, and
+  it answers with a result (`SENT`, `FAILED`, `SKIPPED` plus a reason) instead of
+  throwing, so creating an account or taking an order never fails because a message
+  could not be delivered. `messaging_settings` holds the Evolution API base URL,
+  instance and key per organisation, editable on `/admin/messaging` because the
+  bridge is a container on his own PC behind a tunnel whose address changes on every
+  restart - a new address is a settings edit, not a deploy. The key is write-only:
+  the screen can say one is stored, never show it. `dry_run` is **on by default** and
+  nothing is sent while it is on; the screen's test button sends one real message,
+  and only to a number on that organisation's test list. A send is capped at eight
+  seconds because a dead tunnel hangs instead of refusing. SMS has no provider in
+  this build, is refused when somebody tries to switch it on, and sends nothing.
+  **Not built yet:** the campaign queue (choose recipients, queue with a rate limit,
+  per-recipient status, send log, opt-out) and the customer-facing website that
+  consumes these messages.
 - **Error rate comes from real requests.** The API wrapper records every 5xx into
   `error_events` (path, status, code) and the check counts them; recording a failure can never
   be the reason a request fails.

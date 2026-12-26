@@ -223,8 +223,36 @@ needs a paid plan. Neon Free sleeps when idle; the first request after a pause i
 and `@neondatabase/serverless` reconnects transparently. Nothing in this build requires a
 paid service, a persistent worker or extra infrastructure.
 
+## 6a. Self-hosted server (one Windows PC)
+
+The same build runs as the cafe's own server: the app and PostgreSQL on one PC,
+the till and the other screens talking to it over the local network, no cloud in
+the sales path. Full instructions in `docs/local-server-windows.md`.
+
+- Install: Node.js 22 LTS and PostgreSQL 16, both free and card-free, then
+  `powershell -ExecutionPolicy Bypass -File scripts\local\setup-windows.ps1 -Seed -AutoStart`.
+- Run: `node scripts\local\start.mjs` - it waits for PostgreSQL, applies pending
+  migrations, then starts the web server.
+- Check: `npm run local:preflight`, then `GET /api/health` (a real database
+  round-trip).
+- Back up and restore: `npm run local:backup` and `npm run local:restore -- <dump> --yes`.
+  The backup script re-reads every archive it writes and prunes old ones; the
+  restore script prints row counts, because a zero exit code is not proof.
+
+Verified on PostgreSQL 16: a fresh database was created, all 20 migrations
+applied, demo data seeded, a staff login and an order (stock deducted, service
+charge applied) completed, the server was restarted and the order was still
+there, a dump was taken and restored into a separate database with matching row
+counts. The offline claim was measured, not assumed: with every non-loopback
+connection blocked at the socket layer, sign-in, menu, order creation and the
+cashier screen all completed with zero blocked attempts and zero failed browser
+requests.
+
 ## 7. Known limits / hardening left
 
+- **Self-hosting has no public entry point in this build.** `docs/local-server-windows.md` covers the
+  local server only: no tunnel, no custom domain, no automatic failover. WhatsApp/SMS and card
+  confirmations still need the internet, so customer OTP sign-in does not work with the line down.
 - **The customer display mirrors the till, not the newest order.** `display_state` holds one pointer
   per branch: the cashier publishes the order they are working on (`POST /api/display/publish`, needs
   `order:read` on that branch) and `/display/<kioskToken>` reads it back through a branch-scoped

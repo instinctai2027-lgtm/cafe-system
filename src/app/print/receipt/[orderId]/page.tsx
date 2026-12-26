@@ -5,6 +5,7 @@ import { headers } from 'next/headers';
 import { branches, diningTables, organizations, payments, users } from '@/db/schema';
 import { requirePagePermission } from '@/server/auth/page';
 import { customerBaseUrl } from '@/lib/public-url';
+import { readPublicLink } from '@/server/services/public-link';
 import { getOrderForActor } from '@/server/services/orders-read';
 import { PrintOnLoad } from './print-on-load';
 
@@ -89,7 +90,8 @@ export default async function ReceiptPage({ params }: { params: Promise<{ orderI
   const qrPath = table?.qrToken ? `/order/${table.qrToken}` : `/shop/${order.branchId}`;
   // The code is scanned by a customer, so it opens the customer site rather than
   // the staff system the receipt was printed from.
-  const qrTarget = `${customerBaseUrl(host, proto)}${qrPath}`;
+  const link = await readPublicLink(db, order.tenantId);
+  const qrTarget = `${link.effective ?? customerBaseUrl(host, proto)}${qrPath}`;
   const qrDataUrl = qrTarget
     ? await QRCode.toDataURL(qrTarget, { margin: 0, width: 480, errorCorrectionLevel: 'M' })
     : null;

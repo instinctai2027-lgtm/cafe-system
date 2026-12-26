@@ -202,6 +202,12 @@ export const organizations = pgTable(
      * same mark.
      */
     logoDataUrl: text('logo_data_url'),
+    /**
+     * The address customers reach this cafe on from outside, when one is set
+     * (an ngrok tunnel, a LAN name). Table codes and receipts are printed with it,
+     * so it is a setting rather than a constant: a tunnel address changes.
+     */
+    publicBaseUrl: text('public_base_url'),
     isActive: boolean('is_active').notNull().default(true),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

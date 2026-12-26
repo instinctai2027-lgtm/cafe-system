@@ -1,5 +1,6 @@
 import { headers } from 'next/headers';
 import { customerBaseUrl } from '@/lib/public-url';
+import { readPublicLink } from '@/server/services/public-link';
 import QRCode from 'qrcode';
 
 import { getDb } from '@/db';
@@ -40,7 +41,8 @@ export default async function PrintTableCodesPage({
   const proto = headerList.get('x-forwarded-proto') ?? 'http';
   // A printed table code is scanned by a customer, so it carries the customer
   // site's address, not the staff system's.
-  const baseUrl = customerBaseUrl(host, proto);
+  const link = await readPublicLink(db, actor.tenantId ?? '');
+  const baseUrl = link.effective ?? customerBaseUrl(host, proto);
 
   const logo = await getBrandLogo(db, resolveTenantScope(actor, actor.tenantId));
   const branches = await listScreens(db, actor);

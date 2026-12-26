@@ -6,6 +6,7 @@ import { requirePagePermission } from '@/server/auth/page';
 import { listScreens } from '@/server/services/screens-admin';
 import { getLocale } from '@/lib/i18n/server';
 import { customerBaseUrl } from '@/lib/public-url';
+import { readPublicLink } from '@/server/services/public-link';
 import { translate } from '@/lib/i18n/dictionary';
 import { ScreensAdmin } from './screens-admin';
 
@@ -30,7 +31,10 @@ export default async function ScreensPage() {
   const baseUrl = `${proto}://${host}`;
   // Menu and table codes are for customers, so they point at the customer site;
   // the pickup screen and the cashier displays stay on the staff system.
-  const publicBaseUrl = customerBaseUrl(host, proto);
+  // A saved public address (an ngrok tunnel) wins over the request's own host: the
+  // codes are scanned from outside, where this host does not resolve.
+  const link = await readPublicLink(db, actor.tenantId ?? '');
+  const publicBaseUrl = link.effective ?? customerBaseUrl(host, proto);
 
   const siteEntry = {
     kind: 'shop' as const,

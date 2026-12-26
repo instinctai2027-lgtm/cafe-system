@@ -8,6 +8,8 @@ import { getLocale } from '@/lib/i18n/server';
 import { translate } from '@/lib/i18n/dictionary';
 import { BranchSettings, CreateBranchForm } from './branch-admin';
 import { BrandLogo } from './brand-logo';
+import { TablesAdmin } from './tables-admin';
+import { listTables } from '@/server/services/tables';
 import { getBrandLogo } from '@/server/services/brand';
 
 export const dynamic = 'force-dynamic';
@@ -24,6 +26,11 @@ export default async function BranchesPage() {
     .from(branchesTable)
     .where(and(eq(branchesTable.tenantId, tenantId)))
     .orderBy(branchesTable.name);
+
+  const tablesByBranch = new Map<string, { id: string; tableNumber: string; floor: string; zone: string | null; capacity: number }[]>();
+  for (const branch of rows) {
+    tablesByBranch.set(branch.id, await listTables(db, { tenantId, branchId: branch.id }));
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -84,6 +91,7 @@ export default async function BranchesPage() {
                   isActive: branch.isActive,
                 }}
               />
+              <TablesAdmin branchId={branch.id} tables={tablesByBranch.get(branch.id) ?? []} />
             </li>
           ))}
         </ul>

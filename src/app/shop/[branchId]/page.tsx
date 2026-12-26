@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { eq } from 'drizzle-orm';
 import { getDb } from '@/db';
-import { branches } from '@/db/schema';
+import { branches, organizations } from '@/db/schema';
 import { getBranchMenu } from '@/server/services/menu';
 import { getLocale } from '@/lib/i18n/server';
 import { translate } from '@/lib/i18n/dictionary';
@@ -35,8 +35,10 @@ export default async function ShopBranchPage({ params }: { params: Promise<{ bra
       currency: branches.currency,
       serviceMode: branches.serviceMode,
       isActive: branches.isActive,
+      organizationName: organizations.name,
     })
     .from(branches)
+    .innerJoin(organizations, eq(organizations.id, branches.tenantId))
     .where(eq(branches.id, branchId))
     .limit(1);
   const branch = rows[0];
@@ -55,6 +57,8 @@ export default async function ShopBranchPage({ params }: { params: Promise<{ bra
   return (
     <main className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-8">
       <header className="flex flex-col gap-1">
+        {/* The cafe first, the branch under it: a customer needs to know where they are. */}
+        <span className="text-sm font-medium text-neutral-500">{branch.organizationName}</span>
         <h1 className="text-2xl font-semibold">{branch.name}</h1>
         <p className="text-sm text-neutral-500">
           {branch.serviceMode === 'SELF_SERVICE' ? t('shop.selfService') : t('shop.waiterService')}
@@ -68,29 +72,28 @@ export default async function ShopBranchPage({ params }: { params: Promise<{ bra
           </h2>
           <ul className="flex flex-col divide-y divide-neutral-100 rounded-xl border border-neutral-200 bg-white">
             {category.products.map((product) => (
-              <li key={product.id} className="flex items-center justify-between gap-3 px-4 py-3">
-                <div className="flex flex-col">
-                  <span className="text-sm font-medium">
-                    {locale === 'ar' ? (product.nameAr ?? product.name) : product.name}
-                  </span>
-                  {!product.isAvailable || product.is86 ? (
-                    <span className="text-xs text-amber-700">{t('shop.unavailable')}</span>
-                  ) : null}
-                </div>
-                <span className="text-sm font-semibold">
+              <li key={product.id} className="flex items-baseline gap-2 px-3 py-1.5">
+                <span className="text-sm font-medium">
+                  {locale === 'ar' ? (product.nameAr ?? product.name) : product.name}
+                </span>
+                <span className="text-sm font-semibold text-neutral-700">
                   {formatMoney(product.priceMinor, branch.currency)}
                 </span>
+                {!product.isAvailable || product.is86 ? (
+                  <span className="text-xs text-amber-700">{t('shop.unavailable')}</span>
+                ) : null}
               </li>
             ))}
           </ul>
         </section>
       ))}
 
-      <p className="text-center text-xs text-neutral-500">
-        <Link href={`/order/table`} className="underline">
-          {t('shop.orderAtTable')}
-        </Link>
-      </p>
+      <Link
+        href="/shop"
+        className="self-center rounded-xl bg-neutral-900 px-5 py-3 text-sm font-medium text-white"
+      >
+        {t('shop.orderAtTable')}
+      </Link>
     </main>
   );
 }

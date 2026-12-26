@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 
-import { auditLogs, organizations } from '@/db/schema';
+import { auditLogs, branches, organizations } from '@/db/schema';
 import { SEED } from '@/db/seed-data';
 import {
   SYSTEM_EVENT_ACTION,
@@ -126,5 +126,45 @@ describe('audit chain health', () => {
         throw new Error('rollback');
       }),
     ).rejects.toThrow('rollback');
+  });
+});
+
+describe('stuck order counting', () => {
+  it('counts open orders at open branches, and reports closed-branch leftovers separately', async () => {
+    const { orders } = await import('@/db/schema');
+    const fourHoursAgo = new Date(Date.now() - 5 * 60 * 60 * 1000);
+
+    const insert = (orderNumber: number, branchId: string) =>
+      db().insert(orders).values({
+        tenantId: SEED.org,
+        branchId,
+        orderNumber,
+        status: 'SUBMITTED',
+        source: 'WAITER',
+        serviceType: 'DINE_IN',
+        idempotencyKey: `stuck-${orderNumber}`,
+        requestHash: `stuck-hash-${orderNumber}`,
+        currency: 'EGP',
+        subtotalMinor: 1000,
+        discountMinor: 0,
+        taxMinor: 0,
+        serviceChargeMinor: 0,
+        totalMinor: 1000,
+        updatedAt: fourHoursAgo,
+      });
+
+    await insert(8801, SEED.branchMaadi);
+    await insert(8802, SEED.branchZayed);
+    await db().update(branches).set({ isActive: false }).where(eq(branches.id, SEED.branchMaadi));
+
+    try {
+      const report = await runHealthChecks(db());
+      const stuck = report.checks.find((check) => check.key === 'stuckOrders');
+      // one order at the open branch; the one on the closed branch is a cleanup note
+      expect(stuck?.value).toBe(1);
+      expect(stuck?.detail).toContain('closed');
+    } finally {
+      await db().update(branches).set({ isActive: true }).where(eq(branches.id, SEED.branchMaadi));
+    }
   });
 });

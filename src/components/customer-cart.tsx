@@ -6,6 +6,7 @@ import { apiFetch } from '@/lib/ui/api';
 import { errorMessage } from '@/lib/ui/error-message';
 import { useI18n } from '@/lib/i18n/client';
 import { formatMoney } from '@/lib/ui/format';
+import { OrderBarcode } from '@/components/order-barcode';
 
 export interface CartProduct {
   readonly id: string;
@@ -88,6 +89,7 @@ export function CustomerCart({
       <section className="flex flex-col gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-center">
         <p className="text-sm text-emerald-800">{t('c.orderPlaced')}</p>
         <p className="text-3xl font-semibold tracking-wide">#{placed.orderNumber}</p>
+        <OrderBarcode value={String(placed.orderNumber)} />
         <p className="text-sm text-emerald-800">
           {formatMoney(placed.totalMinor, currency)} · {t('c.payAtCounter')}
         </p>

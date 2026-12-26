@@ -225,6 +225,18 @@ paid service, a persistent worker or extra infrastructure.
 
 ## 7. Known limits / hardening left
 
+- **The screens hear about a change instead of polling.** `GET /api/events?branch=…` is a
+  server-sent stream that carries one thing: a change signal for that branch. Staff authenticate with
+  their session (`order:read` on the branch); a device uses the branch's kiosk token. The stream
+  closes after 25 seconds and the browser reconnects, which keeps the serverless function inside its
+  limit, and a 15-30 second interval stays as the fallback for a network that will not hold it open.
+  The payload never contains an order - the page re-reads itself through the normal, checked route.
+- **Orders carry a barcode.** The customer's confirmation and their account page draw a Code 128
+  barcode of the order number (JsBarcode, client-side, no network call), and the cashier's field
+  accepts a scanner typing that number and filters both order lists to it.
+- **The stuck-order counter only counts work somebody can do.** Orders at a branch that is closed are
+  counted separately and reported as a cleanup note, because nobody can serve them and counting them
+  kept the banner amber for days over rows nobody could act on.
 - **The pickup screen is a public page keyed by the branch's own token** (`/pickup/<kioskToken>`).
   It shows order numbers that are `READY` and nothing else - no name, no phone, no amount - and it
   refreshes itself every ten seconds until the real-time channel exists. A collected order leaves the

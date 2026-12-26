@@ -3,7 +3,7 @@ import { listPickupOrders } from '@/server/services/public-site';
 import { resolveBranchByKioskToken } from '@/server/services/table-context';
 import { getLocale } from '@/lib/i18n/server';
 import { translate } from '@/lib/i18n/dictionary';
-import { PickupRefresher } from '@/components/pickup-refresher';
+import { LiveRefresh } from '@/components/live-refresh';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,7 +34,7 @@ export default async function PickupDisplayPage({ params }: { params: Promise<{ 
 
   return (
     <main className="flex min-h-dvh flex-col gap-8 bg-neutral-950 p-10 text-white">
-      <PickupRefresher />
+      <LiveRefresh branchId={branch.id} kioskToken={token} fallbackMs={15_000} />
       <header className="flex flex-col items-center gap-1">
         <h1 className="text-5xl font-semibold tracking-tight">جاهز للاستلام</h1>
         <p className="text-2xl text-neutral-400" dir="ltr">

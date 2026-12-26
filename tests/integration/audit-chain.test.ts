@@ -63,7 +63,13 @@ describe('audit hash chain', () => {
     expect(verification.ok).toBe(false);
     expect(verification.reason).toBe('broken_hash');
     expect(verification.brokenAtIndex).not.toBeNull();
-    const rows = await db().select().from(auditLogs).orderBy(auditLogs.createdAt);
+    // The chain is per organisation, so the index the verifier reports is an
+    // index into that organisation's own log, not into every row in the table.
+    const rows = await db()
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.tenantId, SEED.org))
+      .orderBy(auditLogs.createdAt);
     expect(rows[verification.brokenAtIndex!]!.entityId).toBe('chain-1');
   });
 

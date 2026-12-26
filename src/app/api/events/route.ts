@@ -1,0 +1,92 @@
+import { and, eq, sql } from 'drizzle-orm';
+
+import { getDb } from '@/db';
+import { orders } from '@/db/schema';
+import { resolveBranchByKioskToken } from '@/server/services/table-context';
+import { requireActorFromRequest } from '@/server/auth/actor';
+import { hasPermission } from '@/server/auth/permissions';
+import { errors } from '@/server/errors';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+/**
+ * A live signal that a branch's orders changed.
+ *
+ * Server-sent events, one branch per stream, and the payload is deliberately
+ * tiny: a change counter, never an order. Whoever receives it re-reads the page
+ * through the normal, permission-checked route, so the stream cannot become a
+ * side door to order data.
+ *
+ * Two kinds of caller: a signed-in member of staff with `order:read` on the
+ * branch, or a device holding that branch's kiosk token (the pickup screen and
+ * the customer display). The stream closes after 25 seconds and the browser
+ * reconnects, which keeps a serverless function inside its limit and gives the
+ * client a fresh read each time.
+ */
+export async function GET(request: Request): Promise<Response> {
+  const url = new URL(request.url);
+  const branchId = url.searchParams.get('branch') ?? '';
+  const kioskToken = url.searchParams.get('kiosk') ?? '';
+  const db = getDb();
+
+  if (kioskToken) {
+    const branch = await resolveBranchByKioskToken(db, kioskToken).catch(() => null);
+    if (!branch || branch.id !== branchId) throw errors.forbidden('This device is not linked to that branch.');
+  } else {
+    const actor = await requireActorFromRequest(db, request);
+    if (!hasPermission(actor, 'order:read', branchId)) throw errors.forbidden('You cannot watch this branch.');
+  }
+
+  const encoder = new TextEncoder();
+  const started = Date.now();
+
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      let last = '';
+      const send = (event: string, data: unknown) => {
+        controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+      };
+
+      const fingerprint = async (): Promise<string> => {
+        const rows = await db
+          .select({
+            count: sql<number>`count(*)::int`,
+            newest: sql<string>`coalesce(max(${orders.updatedAt})::text, '')`,
+          })
+          .from(orders)
+          .where(and(eq(orders.branchId, branchId)));
+        return `${rows[0]?.count ?? 0}:${rows[0]?.newest ?? ''}`;
+      };
+
+      try {
+        last = await fingerprint();
+        send('ready', { branchId });
+
+        while (Date.now() - started < 25_000) {
+          await new Promise((resolve) => setTimeout(resolve, 3_000));
+          const next = await fingerprint();
+          if (next !== last) {
+            last = next;
+            send('orders', { changedAt: new Date().toISOString() });
+          } else {
+            controller.enqueue(encoder.encode(': keep-alive\n\n'));
+          }
+        }
+        send('close', { reason: 'reconnect' });
+      } catch {
+        // A failed read ends the stream; the client reconnects and tries again.
+      } finally {
+        controller.close();
+      }
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-store, no-transform',
+      connection: 'keep-alive',
+    },
+  });
+}

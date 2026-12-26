@@ -1,6 +1,15 @@
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Db } from '@/db';
-import { alertState, auditLogs, errorEvents, healthSamples, orders, outboxEvents, webhookEndpoints } from '@/db/schema';
+import {
+  alertState,
+  auditLogs,
+  branches,
+  errorEvents,
+  healthSamples,
+  orders,
+  outboxEvents,
+  webhookEndpoints,
+} from '@/db/schema';
 import { countSystemEvents } from '@/server/services/audit';
 
 /**
@@ -75,19 +84,37 @@ async function measureDatabase(db: Db): Promise<HealthCheck> {
   };
 }
 
-/** Orders that reached the kitchen and never moved on. */
+/**
+ * Orders that reached the kitchen and never moved on.
+ *
+ * Only orders of a branch that is open count as work waiting for somebody: an
+ * order left behind on a branch that has since been closed cannot be served by
+ * anyone, and counting it kept the banner amber for days over rows nobody could
+ * act on. Those are counted separately and reported as a cleanup note.
+ */
 async function checkStuckOrders(db: Db): Promise<HealthCheck> {
   const rows = await db
-    .select({ count: sql<number>`count(*)::int` })
+    .select({
+      openBranch: sql<number>`count(*) filter (where ${branches.isActive})::int`,
+      closedBranch: sql<number>`count(*) filter (where not ${branches.isActive})::int`,
+    })
     .from(orders)
+    .innerJoin(branches, eq(branches.id, orders.branchId))
     .where(
       and(
         inArray(orders.status, ['SUBMITTED', 'IN_PREP', 'READY']),
         sql`${orders.updatedAt} < now() - interval '4 hours'`,
       ),
     );
-  const count = rows[0]?.count ?? 0;
+
+  const count = rows[0]?.openBranch ?? 0;
+  const onClosedBranches = rows[0]?.closedBranch ?? 0;
   const status = band(count, 1, 5);
+  const cleanup =
+    onClosedBranches > 0
+      ? ` ${onClosedBranches} more order(s) are still open on a branch that is closed; they need cancelling or settling, not serving.`
+      : '';
+
   return {
     key: 'stuckOrders',
     status,
@@ -95,8 +122,8 @@ async function checkStuckOrders(db: Db): Promise<HealthCheck> {
     unit: 'count',
     detail:
       status === 'ok'
-        ? 'No order has been waiting in the kitchen queue for more than four hours.'
-        : `${count} order(s) have not moved for more than four hours; someone has to serve or cancel them.`,
+        ? `No order at an open branch has been waiting in the kitchen queue for more than four hours.${cleanup}`
+        : `${count} order(s) at open branches have not moved for more than four hours; someone has to serve or cancel them.${cleanup}`,
   };
 }
 

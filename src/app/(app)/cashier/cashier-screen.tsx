@@ -7,6 +7,7 @@ import { useI18n } from '@/lib/i18n/client';
 import { apiFetch } from '@/lib/ui/api';
 import { errorMessage } from '@/lib/ui/error-message';
 
+import { LiveRefresh } from '@/components/live-refresh';
 import { formatMoney, formatTime } from '@/lib/ui/format';
 import { createPoller } from '@/lib/polling';
 
@@ -50,6 +51,9 @@ export function CashierScreen({
   const [busy, setBusy] = useState(false);
   const [receipt, setReceipt] = useState<OrderView | null>(null);
   const [floatInput, setFloatInput] = useState('0');
+  // A barcode scanner types the order number and presses Enter, so the field is
+  // just a filter: no new endpoint, no new permission.
+  const [scan, setScan] = useState('');
   const [countedInput, setCountedInput] = useState('');
   const [managerPin, setManagerPin] = useState('');
   const [zReport, setZReport] = useState<Record<string, unknown> | null>(null);
@@ -302,7 +306,9 @@ export function CashierScreen({
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="flex flex-wrap items-center gap-2">
+          <LiveRefresh branchId={branchId} fallbackMs={20_000} />
+
+      <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-semibold">{t('cashier.title')}</h1>
             <Link
               href={`/cashier/new?branch=${branchId}`}
@@ -381,7 +387,7 @@ export function CashierScreen({
             </span>
           </header>
           <ul className="divide-y divide-neutral-100">
-            {onlineOrders.map((order) => (
+            {onlineOrders.filter((order) => !scan || String(order.orderNumber).includes(scan)).map((order) => (
               <li key={order.id} className="flex items-center justify-between gap-3 px-3 py-2.5">
                 <span>
                   <span className="block text-sm font-medium">
@@ -406,6 +412,27 @@ export function CashierScreen({
         </section>
       ) : null}
 
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          value={scan}
+          onChange={(event) => setScan(event.target.value.replace(/[^0-9]/g, ''))}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter') return;
+            const match = orders.find((order) => String(order.orderNumber) === scan.trim());
+            if (match) setSelectedId(match.id);
+          }}
+          inputMode="numeric"
+          dir="ltr"
+          placeholder={t('cashier.scanOrder')}
+          className="w-48 rounded-lg border border-neutral-300 px-3 py-1.5 text-sm"
+        />
+        {scan ? (
+          <button type="button" onClick={() => setScan('')} className="text-xs text-neutral-500 underline">
+            {t('cashier.clearScan')}
+          </button>
+        ) : null}
+      </div>
+
       <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
         <section className="rounded-xl border border-neutral-200 bg-white">
           <header className="border-b border-neutral-100 px-3 py-2 text-sm font-semibold">{t('cashier.openOrdersTitle')}</header>
@@ -413,7 +440,7 @@ export function CashierScreen({
             {orders.length === 0 ? (
               <li className="px-3 py-8 text-center text-sm text-neutral-400">{t('cashier.nothingToSettle')}</li>
             ) : null}
-            {orders.map((order) => (
+            {orders.filter((order) => !scan || String(order.orderNumber).includes(scan)).map((order) => (
               <li key={order.id}>
                 <button
                   type="button"

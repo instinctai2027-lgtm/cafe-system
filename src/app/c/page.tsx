@@ -8,6 +8,7 @@ import { getCustomerAccount } from '@/server/services/customer-ledger';
 import { getLocale } from '@/lib/i18n/server';
 import { translate } from '@/lib/i18n/dictionary';
 import { formatMoney } from '@/lib/ui/format';
+import { OrderBarcode } from '@/components/order-barcode';
 
 export const dynamic = 'force-dynamic';
 
@@ -71,6 +72,14 @@ export default async function CustomerAccountPage() {
         </p>
         <p className="mt-1 text-center text-xs text-neutral-400">{t('c.barcodeHint')}</p>
       </section>
+
+      {account.orders[0] && !['PAID', 'CANCELLED', 'VOID'].includes(account.orders[0].status) ? (
+        <section className="flex flex-col items-center gap-1 rounded-2xl border border-neutral-200 bg-white p-4">
+          <p className="text-xs text-neutral-500">{t('c.orderBarcodeHint')}</p>
+          <p className="text-sm font-medium">#{account.orders[0].orderNumber}</p>
+          <OrderBarcode value={String(account.orders[0].orderNumber)} height={48} />
+        </section>
+      ) : null}
 
       <section className="flex flex-col gap-2">
         <h2 className="text-sm font-semibold text-neutral-600">{t('c.orders')}</h2>

@@ -4,6 +4,7 @@ import { resolveDisplayByToken } from '@/server/services/table-context';
 import { getLocale } from '@/lib/i18n/server';
 import { translate } from '@/lib/i18n/dictionary';
 import { DisplayScreen } from '@/components/display-screen';
+import { FullscreenToggle } from '@/components/fullscreen-toggle';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,12 +38,17 @@ export default async function DisplayPage({ params }: { params: Promise<{ token:
   });
 
   return (
-    <DisplayScreen
-      branchId={screen.branchId}
-      displayToken={token}
-      branchName={screen.branchName}
-      cashierName={screen.cashierName}
-      initial={view}
-    />
+    <>
+      <div className="fixed end-3 top-3 z-50 text-white/50" data-app-chrome>
+        <FullscreenToggle className="text-white/60" />
+      </div>
+      <DisplayScreen
+        branchId={screen.branchId}
+        displayToken={token}
+        branchName={screen.branchName}
+        cashierName={screen.cashierName}
+        initial={view}
+      />
+    </>
   );
 }

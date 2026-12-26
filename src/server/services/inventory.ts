@@ -48,6 +48,52 @@ export interface DeductedItem {
   readonly balanceAfterMilli: number;
 }
 
+/**
+ * The row this branch actually stocks for a recipe line.
+ *
+ * The exact id first (the common case), then the same ingredient name inside the
+ * branch. Returns the original id when neither exists, so the caller's error
+ * still names the ingredient the recipe asked for.
+ */
+async function resolveBranchItem(
+  db: Db,
+  ctx: { tenantId: string; branchId: string },
+  inventoryItemId: string,
+): Promise<string> {
+  const exact = await db
+    .select({ id: inventoryItems.id })
+    .from(inventoryItems)
+    .where(
+      and(
+        eq(inventoryItems.id, inventoryItemId),
+        eq(inventoryItems.tenantId, ctx.tenantId),
+        eq(inventoryItems.branchId, ctx.branchId),
+      ),
+    )
+    .limit(1);
+  if (exact[0]) return exact[0].id;
+
+  const ingredient = await db
+    .select({ name: inventoryItems.name })
+    .from(inventoryItems)
+    .where(and(eq(inventoryItems.id, inventoryItemId), eq(inventoryItems.tenantId, ctx.tenantId)))
+    .limit(1);
+  if (!ingredient[0]) return inventoryItemId;
+
+  const sameName = await db
+    .select({ id: inventoryItems.id })
+    .from(inventoryItems)
+    .where(
+      and(
+        eq(inventoryItems.tenantId, ctx.tenantId),
+        eq(inventoryItems.branchId, ctx.branchId),
+        sql`lower(${inventoryItems.name}) = lower(${ingredient[0].name})`,
+      ),
+    )
+    .limit(1);
+  return sameName[0]?.id ?? inventoryItemId;
+}
+
 export async function deductStock(
   db: Db,
   ctx: StockContext,
@@ -56,7 +102,14 @@ export async function deductStock(
 ): Promise<DeductedItem[]> {
   const deducted: DeductedItem[] = [];
 
-  for (const [inventoryItemId, needed] of requirements) {
+  for (const [requirementId, needed] of requirements) {
+    // A recipe names one ingredient row, and that row belongs to one branch. A
+    // second branch stocks the same ingredient under its own row, so the match is
+    // by name inside the branch when the exact id is not stocked there - without
+    // this, a product could only ever be sold at the branch whose row the recipe
+    // happens to point at.
+    const inventoryItemId = await resolveBranchItem(db, ctx, requirementId);
+
     const updated = await db
       .update(inventoryItems)
       .set({

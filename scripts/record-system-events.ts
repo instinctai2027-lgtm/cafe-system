@@ -35,6 +35,17 @@ const EVENTS = [
     note: 'A verification customer (عميل تحقق, +201555999888) was created directly in the database on 2026-12-26 to check the deployed customer pages, with a wallet balance and a session. No order was placed.',
     metadata: { table: 'customers', phone: '+201555999888', purpose: 'deployment verification' },
   },
+  {
+    entityType: 'inventory_items',
+    entityId: 'branch:00000000-0000-4000-8000-000000000011',
+    note: 'Seven inventory items were created directly in the database for the Sheikh Zayed demo branch on 2026-12-26, mirroring the Maadi branch quantities, so an online order can be placed end to end on demo data. No real cafe data was touched.',
+    metadata: {
+      table: 'inventory_items',
+      branch: 'Sheikh Zayed',
+      items: ['Cheesecake slice', 'Sandwich bread', 'Orange', 'Water bottle', 'Vanilla syrup', 'Croissant', 'Oat milk'],
+      purpose: 'demo data so the customer ordering flow can be verified',
+    },
+  },
 ] as const;
 
 async function main(): Promise<void> {

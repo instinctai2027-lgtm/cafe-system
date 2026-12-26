@@ -115,3 +115,26 @@ describe('public rate limiting', () => {
     expect(RATE_LIMITS.publicOrder.windowSeconds).toBe(60);
   });
 });
+
+describe('manager PIN attempts', () => {
+  it('refuses further attempts for the branch once the window is spent', async () => {
+    const { verifyManagerPin } = await import('@/server/services/manager-approval');
+    const { SEED } = await import('@/db/seed-data');
+
+    // The branch bucket the service uses, filled to its limit.
+    const bucket = `pin:${SEED.org}:${SEED.branchMaadi}`;
+    for (let i = 0; i < 20; i += 1) {
+      await enforceRateLimit(bucket, { limit: 20, windowSeconds: 900 }, db());
+    }
+
+    await expect(
+      verifyManagerPin(db(), { tenantId: SEED.org, branchId: SEED.branchMaadi, pin: '2468' }),
+    ).rejects.toThrow(AppError);
+
+    try {
+      await verifyManagerPin(db(), { tenantId: SEED.org, branchId: SEED.branchMaadi, pin: '2468' });
+    } catch (error) {
+      expect((error as AppError).code).toBe('RATE_LIMITED');
+    }
+  });
+});

@@ -225,6 +225,10 @@ paid service, a persistent worker or extra infrastructure.
 
 ## 7. Known limits / hardening left
 
+- **The manager PIN is counted per branch.** A four-to-six digit PIN is a few thousand guesses, so
+  `verifyManagerPin` allows 20 attempts per branch per fifteen minutes before it compares any hash.
+  The counter uses its own connection rather than the order's transaction on purpose: a count that
+  rolled back with the failed attempt it was guarding would count nothing.
 - **The public routes are rate limited; the staff screens are not counted.** `POST
   /api/public/orders` allows 10 requests per minute and `GET /api/public/menu` 120, counted per
   client address and per QR/kiosk token, so one table cannot spend the branch's budget and a shared

@@ -1,7 +1,16 @@
 import { sql } from 'drizzle-orm';
 import { createDbHandle, type Database } from '@/db';
 import { seedDemoData, type SeedSummary } from '@/db/seed-data';
-import { branches, inventoryItems, orders, roles, userBranches, userRoles, users } from '@/db/schema';
+import {
+  branches,
+  inventoryItems,
+  orders,
+  rateLimits,
+  roles,
+  userBranches,
+  userRoles,
+  users,
+} from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import { loadEnvFiles } from '@/lib/load-env';
 import type { SessionActor } from '@/server/auth/session';
@@ -21,6 +30,9 @@ export function db(): Database {
 }
 
 export async function seed(): Promise<SeedSummary> {
+  // Rate-limit counters are per bucket and survive a reseed, so clear them: one
+  // file's PIN attempts must not decide whether another file is throttled.
+  await db().delete(rateLimits);
   return seedDemoData(db());
 }
 

@@ -172,6 +172,20 @@ export function PosScreen({
     }
 
     setNotice(null);
+    try {
+      return await sendPaidOrder(payload, customer.id);
+    } catch (caught) {
+      // Whatever went wrong has to reach the cashier in words they can act on:
+      // a missing customer, a price that moved, a wallet that is short.
+      setNotice({ tone: 'error', text: errorMessage(caught, t, 'cashier.sendFailed') });
+      throw caught;
+    }
+  }
+
+  async function sendPaidOrder(
+    payload: SubmitPayload,
+    customerId: string,
+  ): Promise<{ status: 'sent'; message: string }> {
     const created = await apiFetch<{ order: { id: string; orderNumber: number; totalMinor: number } }>(
       '/api/orders',
       {
@@ -182,7 +196,7 @@ export function PosScreen({
           branchId,
           source: 'POS',
           status: 'SUBMITTED',
-          customerId: customer.id,
+          customerId,
         }),
       },
     );

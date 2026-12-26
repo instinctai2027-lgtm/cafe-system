@@ -6,6 +6,7 @@ import { translate } from '@/lib/i18n/dictionary';
 import { messageForCode } from '@/lib/ui/error-message';
 import { roleLabel } from '@/lib/i18n/roles';
 import type { Locale } from '@/lib/i18n/dictionary';
+import { PasswordField } from '@/components/password-field';
 
 const STAFF_ROLES = ['BRANCH_MANAGER', 'CASHIER', 'WAITER', 'BARISTA'] as const;
 
@@ -100,12 +101,13 @@ export function AddPersonForm({
       </label>
       <label className="flex flex-col gap-1 text-xs">
         <span className="text-neutral-500">{t('users.password')}</span>
-        <input
+        <PasswordField
           required
-          type="text"
+          autoComplete="new-password"
           dir="ltr"
           value={form.password}
           onChange={(event) => setForm({ ...form, password: event.target.value })}
+          wrapperClassName="inline-block"
           className="w-40 rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
         />
       </label>
@@ -224,11 +226,13 @@ export function PersonControls({
       </button>
       </div>
       <div className="flex items-center gap-1">
-      <input
+      <PasswordField
         value={newPassword}
         onChange={(event) => setNewPassword(event.target.value)}
         placeholder={t('users.newPassword')}
         dir="ltr"
+        autoComplete="new-password"
+        wrapperClassName="inline-block"
         className="w-28 rounded-md border border-neutral-300 px-1.5 py-1 text-[11px]"
       />
       <button
@@ -245,12 +249,14 @@ export function PersonControls({
       >
         {t('users.resetPassword')}
       </button>
-      <input
+      <PasswordField
         value={newPin}
         onChange={(event) => setNewPin(event.target.value.replace(/\D/g, '').slice(0, 6))}
         placeholder={t('users.newPin')}
         inputMode="numeric"
         dir="ltr"
+        autoComplete="off"
+        wrapperClassName="inline-block"
         className="w-20 rounded-md border border-neutral-300 px-1.5 py-1 text-[11px]"
       />
       <button

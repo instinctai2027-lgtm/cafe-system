@@ -8,6 +8,7 @@ import { apiFetch } from '@/lib/ui/api';
 import { errorMessage } from '@/lib/ui/error-message';
 
 import { LiveRefresh } from '@/components/live-refresh';
+import { PasswordField } from '@/components/password-field';
 import { formatMoney, formatTime } from '@/lib/ui/format';
 import { createPoller } from '@/lib/polling';
 
@@ -349,10 +350,12 @@ export function CashierScreen({
             </label>
             <label className="flex flex-col gap-1 text-xs">
               <span className="text-neutral-500">{t('cashier.managerPin')}</span>
-              <input
+              <PasswordField
                 value={managerPin}
                 onChange={(event) => setManagerPin(event.target.value)}
                 inputMode="numeric"
+                autoComplete="off"
+                wrapperClassName="inline-block"
                 className="w-24 rounded border border-neutral-300 px-2 py-1.5 text-sm"
                 placeholder={t('cashier.optional')}
               />
@@ -599,12 +602,14 @@ export function CashierScreen({
                   />
                 </div>
                 <div className="mt-1 flex gap-1">
-                  <input
+                  <PasswordField
                     value={discountPin}
                     onChange={(event) => setDiscountPin(event.target.value.replace(/\D/g, ''))}
                     inputMode="numeric"
+                    autoComplete="off"
                     disabled={Boolean(discountCode.trim())}
                     placeholder={t('cashier.managerPin')}
+                    wrapperClassName="inline-block"
                     className="w-24 rounded-md border border-neutral-300 px-2 py-1 text-xs disabled:bg-neutral-100 disabled:text-neutral-400"
                   />
                   <button

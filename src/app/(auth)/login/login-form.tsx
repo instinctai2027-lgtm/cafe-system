@@ -6,6 +6,7 @@ import { apiFetch } from '@/lib/ui/api';
 import { errorMessage } from '@/lib/ui/error-message';
 
 import { useI18n } from '@/lib/i18n/client';
+import { PasswordField } from '@/components/password-field';
 
 export function LoginForm() {
   const router = useRouter();
@@ -49,13 +50,12 @@ export function LoginForm() {
       </label>
       <label className="flex flex-col gap-1.5 text-sm">
         <span className="font-medium text-neutral-700">{t('common.password')}</span>
-        <input
-          type="password"
+        <PasswordField
           required
           autoComplete="current-password"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
-          className="rounded-lg border border-neutral-300 bg-white px-3 py-2.5 text-base outline-none focus:border-neutral-900"
+          className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2.5 text-base outline-none focus:border-neutral-900"
           dir="ltr"
         />
       </label>

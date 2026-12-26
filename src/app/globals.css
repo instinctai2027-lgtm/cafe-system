@@ -1,7 +1,50 @@
 @import 'tailwindcss';
 
 :root {
-  color-scheme: light dark;
+  /*
+   * Light only, and stated explicitly.
+   *
+   * Every surface, table and form in this app is drawn for a light background -
+   * there is no dark variant anywhere in the markup. `light dark` let the
+   * browser follow the operating system instead, so on a Windows machine set to
+   * dark mode the native parts of a form (the option list behind a <select>, the
+   * date picker, scrollbars) were painted dark: a white form opening a black
+   * dropdown. Declaring `light` keeps the browser's own controls on the same
+   * palette as the rest of the screen.
+   */
+  color-scheme: light;
+  /* Matches neutral-900, the primary button colour. */
+  accent-color: #171717;
+}
+
+/*
+ * Native controls take their colours from the operating system unless they are
+ * told otherwise, and a <select> does not inherit the background of its own
+ * box. These are element selectors on purpose: any Tailwind utility on a
+ * specific control still wins, so nothing here fights a deliberate choice.
+ */
+select,
+option,
+optgroup,
+input,
+textarea {
+  background-color: #ffffff;
+  color: #171717;
+}
+
+select option:checked {
+  background-color: #e5e5e5;
+  color: #171717;
+}
+
+/* Chrome paints autofilled fields from its own palette, which ignores the
+   colour scheme above and turns a filled login field dark blue. */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #171717;
+  -webkit-box-shadow: 0 0 0 1000px #ffffff inset;
+  caret-color: #171717;
 }
 
 body {

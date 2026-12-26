@@ -7,6 +7,7 @@ import { errorMessage } from '@/lib/ui/error-message';
 
 import { useI18n } from '@/lib/i18n/client';
 import { formatMoney } from '@/lib/ui/format';
+import { PasswordField } from '@/components/password-field';
 
 /**
  * Free a table by hand.
@@ -106,11 +107,12 @@ export function FreeTableButton({
             {blocked ? (
               <label className="flex flex-col gap-1 text-sm">
                 <span className="text-neutral-600">{t('waiter.freeTablePin')}</span>
-                <input
+                <PasswordField
                   value={pin}
                   onChange={(event) => setPin(event.target.value.replace(/[^0-9]/g, '').slice(0, 8))}
                   inputMode="numeric"
                   autoComplete="off"
+                  wrapperClassName="inline-block"
                   className="w-32 rounded-lg border border-neutral-300 px-3 py-2 text-center tracking-widest"
                 />
               </label>

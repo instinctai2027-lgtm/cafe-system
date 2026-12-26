@@ -20,7 +20,6 @@ interface WaiterScreenProps {
    * composer hides its picker and the order goes to this table only.
    */
   fixedTable?: ComposerTable | null;
-  takeawayOnly?: boolean;
 }
 
 export function WaiterScreen({
@@ -32,7 +31,6 @@ export function WaiterScreen({
   categories,
   tables,
   fixedTable = null,
-  takeawayOnly = false,
 }: WaiterScreenProps) {
   const router = useRouter();
   const outbox = useOutbox();
@@ -48,7 +46,7 @@ export function WaiterScreen({
 
     if (result.status === 'sent') {
       router.refresh();
-      if (fixedTable || takeawayOnly) router.push(`/waiter?branch=${branchId}`);
+      if (fixedTable) router.push(`/waiter?branch=${branchId}`);
       return { status: 'sent' as const, message: t('waiter.sent') };
     }
     if (result.status === 'queued') {
@@ -73,7 +71,7 @@ export function WaiterScreen({
         <div>
           <h1 className="text-xl font-semibold">{t('waiter.title')}</h1>
           <p className="text-sm text-neutral-500">
-            {fixedTable || takeawayOnly ? t('waiter.tableSubtitle') : t('waiter.subtitle')}
+            {fixedTable ? t('waiter.tableSubtitle') : t('waiter.subtitle')}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -126,12 +124,12 @@ export function WaiterScreen({
         </div>
       ) : null}
 
-      {fixedTable || takeawayOnly ? (
+      {fixedTable ? (
         <div className="flex items-center justify-between rounded-xl border border-neutral-200 bg-white px-4 py-3">
           <div>
             <p className="text-xs text-neutral-500">{t('waiter.table')}</p>
             <p className="text-lg font-semibold">
-              <bdi>{takeawayOnly ? t('waiter.takeaway') : fixedTable?.tableNumber}</bdi>
+              <bdi>{fixedTable.tableNumber}</bdi>
             </p>
           </div>
           <Link href={`/waiter?branch=${branchId}`} className="text-sm underline">
@@ -140,6 +138,8 @@ export function WaiterScreen({
         </div>
       ) : null}
 
+      {/* A waiter serves tables: the order is always dine in, with no service-type
+          choice on this screen. The till keeps its own takeaway option. */}
       <OrderComposer
         repeatBranchId={branchId}
         categories={categories}
@@ -147,9 +147,9 @@ export function WaiterScreen({
         taxRateBp={taxRateBp}
         serviceChargeBp={serviceChargeBp}
         showImages={false}
-        tables={fixedTable ? [fixedTable] : takeawayOnly ? [] : tables}
-        showTablePicker={!fixedTable && !takeawayOnly}
-        serviceTypes={takeawayOnly ? ['TAKEAWAY'] : ['DINE_IN', 'TAKEAWAY']}
+        tables={fixedTable ? [fixedTable] : tables}
+        showTablePicker={!fixedTable}
+        serviceTypes={['DINE_IN']}
         submitLabel={t('composer.send')}
         onSubmit={submit}
       />

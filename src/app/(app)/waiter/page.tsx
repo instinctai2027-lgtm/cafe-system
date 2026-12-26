@@ -117,12 +117,6 @@ export default async function WaiterFloorPage({
         </section>
       ))}
 
-      <Link
-        href={`/waiter/takeaway?branch=${branch.id}`}
-        className="w-fit rounded-xl border border-dashed border-neutral-400 px-4 py-3 text-sm font-medium"
-      >
-        {t('waiter.takeaway')}
-      </Link>
     </div>
   );
 }

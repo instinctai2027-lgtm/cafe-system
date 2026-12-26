@@ -1,4 +1,4 @@
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { requirePagePermission } from '@/server/auth/page';
 import { getDb } from '@/db';
 import { listBranchesForActor } from '@/server/services/branches';
@@ -31,9 +31,11 @@ export default async function WaiterTablePage({
     listTables(db, { tenantId: actor.tenantId, branchId: branch.id }),
   ]);
 
-  const takeawayOnly = tableId === 'takeaway';
+  // Waiters serve tables only, so the old /waiter/takeaway route goes back to the
+  // floor instead of opening a takeaway order.
+  if (tableId === 'takeaway') redirect(`/waiter?branch=${branch.id}`);
   const table = tables.find((entry) => entry.id === tableId) ?? null;
-  if (!takeawayOnly && !table) notFound();
+  if (!table) notFound();
 
   return (
     <WaiterScreen
@@ -53,7 +55,6 @@ export default async function WaiterTablePage({
             }
           : null
       }
-      takeawayOnly={takeawayOnly}
       categories={menu.categories.map((category) => ({
         id: category.id,
         name: category.name,

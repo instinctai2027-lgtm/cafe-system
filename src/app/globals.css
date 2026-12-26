@@ -47,6 +47,15 @@ input:-webkit-autofill:focus {
   caret-color: #171717;
 }
 
+/*
+ * Full screen is for the screens bolted to a wall: the customer display, the
+ * pickup board, the till. The app's own header steps out of the way there, and
+ * the toggle stays visible so there is always a way back.
+ */
+:fullscreen [data-app-chrome] {
+  display: none !important;
+}
+
 body {
   /*
    * Arabic first. The previous stack named no Arabic-capable family, so every

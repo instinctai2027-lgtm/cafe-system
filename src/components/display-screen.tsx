@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 
 import { formatMoney } from '@/lib/ui/format';
 import { useI18n } from '@/lib/i18n/client';
+import { FullscreenToggle } from '@/components/fullscreen-toggle';
 
 interface DisplayOrder {
   orderNumber: number;
@@ -97,7 +98,10 @@ export function DisplayScreen({
 
   if (!view.order) {
     return (
-      <main className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-neutral-950 p-10 text-center text-white">
+      <main className="relative flex min-h-dvh flex-col items-center justify-center gap-3 bg-neutral-950 p-10 text-center text-white">
+        <div className="absolute end-4 top-4 text-neutral-600">
+          <FullscreenToggle />
+        </div>
         <h1 className="text-4xl font-semibold">{branchName}</h1>
         {cashierName ? <p className="text-lg text-neutral-500">{cashierName}</p> : null}
         <p className="text-xl text-neutral-400">{t('display.welcome')}</p>
@@ -114,7 +118,10 @@ export function DisplayScreen({
   if (payment) {
     const target = payment.mode === 'INSTAPAY' ? payment.instapayHandle : payment.walletNumber;
     return (
-      <main className="flex min-h-dvh flex-col items-center justify-center gap-8 bg-neutral-950 p-10 text-center text-white">
+      <main className="relative flex min-h-dvh flex-col items-center justify-center gap-8 bg-neutral-950 p-10 text-center text-white">
+        <div className="absolute end-4 top-4 text-neutral-600">
+          <FullscreenToggle />
+        </div>
         <p className="text-2xl text-neutral-400">
           {payment.mode === 'INSTAPAY' ? t('display.instapay') : t('display.ewallet')}
         </p>
@@ -143,7 +150,10 @@ export function DisplayScreen({
 
   return (
     <main className="flex min-h-dvh flex-col gap-6 bg-neutral-950 p-10 text-white">
-      <header className="flex items-baseline justify-between border-b border-neutral-800 pb-4">
+      <header className="flex items-baseline justify-between gap-4 border-b border-neutral-800 pb-4">
+        <div className="text-neutral-600">
+          <FullscreenToggle />
+        </div>
         <h1 className="text-3xl font-semibold">{branchName}</h1>
         <p className="text-2xl text-neutral-400">
           <bdi>#{order.orderNumber}</bdi>

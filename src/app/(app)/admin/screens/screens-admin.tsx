@@ -9,7 +9,7 @@ import { errorMessage } from '@/lib/ui/error-message';
 import { useI18n } from '@/lib/i18n/client';
 
 interface Entry {
-  kind: 'display' | 'table' | 'kiosk';
+  kind: 'display' | 'table' | 'kiosk' | 'shop';
   id: string;
   /** Which branch this code belongs to, so printing can be scoped to it. */
   branchId?: string;
@@ -22,6 +22,7 @@ interface Entry {
 interface BranchScreens {
   branchId: string;
   branchName: string;
+  shop: Entry;
   pickup: Entry | null;
   displays: Entry[];
   tables: Entry[];
@@ -34,7 +35,7 @@ interface BranchScreens {
  * to touch the database to give a cashier their screen or to cut off a code that
  * leaked. Rotating is per entry and immediate.
  */
-export function ScreensAdmin({ branches }: { branches: BranchScreens[] }) {
+export function ScreensAdmin({ site, branches }: { site: Entry; branches: BranchScreens[] }) {
   const { t } = useI18n();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -95,14 +96,16 @@ export function ScreensAdmin({ branches }: { branches: BranchScreens[] }) {
               {t('screens.printOne')}
             </Link>
           ) : null}
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => rotate(entry)}
-            className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-700 disabled:opacity-50"
-          >
-            {t('screens.rotate')}
-          </button>
+          {entry.kind === 'shop' ? null : (
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => rotate(entry)}
+              className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-700 disabled:opacity-50"
+            >
+              {t('screens.rotate')}
+            </button>
+          )}
         </div>
       </div>
     </li>
@@ -113,9 +116,19 @@ export function ScreensAdmin({ branches }: { branches: BranchScreens[] }) {
       {notice ? <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</p> : null}
       {error ? <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
 
+      <section className="flex flex-col gap-2 rounded-2xl border border-neutral-200 p-3">
+        <h2 className="text-base font-semibold">{t('screens.site')}</h2>
+        <ul className="grid gap-2 lg:grid-cols-2">{card(site)}</ul>
+      </section>
+
       {branches.map((branch) => (
         <section key={branch.branchId} className="flex flex-col gap-3 rounded-2xl border border-neutral-200 p-3">
           <h2 className="text-base font-semibold">{branch.branchName}</h2>
+
+          <div className="flex flex-col gap-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">{t('screens.site')}</h3>
+            <ul className="grid gap-2 lg:grid-cols-2">{card(branch.shop)}</ul>
+          </div>
 
           <div className="flex flex-col gap-2">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">{t('screens.displays')}</h3>

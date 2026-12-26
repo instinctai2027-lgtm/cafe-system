@@ -9,6 +9,8 @@ import { errorMessage } from '@/lib/ui/error-message';
 
 import { LiveRefresh } from '@/components/live-refresh';
 import { PasswordField } from '@/components/password-field';
+import { FullscreenToggle } from '@/components/fullscreen-toggle';
+import { MyScreen } from './my-screen';
 import { formatMoney, formatTime } from '@/lib/ui/format';
 import { createPoller } from '@/lib/polling';
 
@@ -335,6 +337,8 @@ export function CashierScreen({
 
       <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-semibold">{t('cashier.title')}</h1>
+            <FullscreenToggle className="text-neutral-500" />
+            <MyScreen />
             <Link
               href={`/cashier/new?branch=${branchId}`}
               className="rounded-md bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white"

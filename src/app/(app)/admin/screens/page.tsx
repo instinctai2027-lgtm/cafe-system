@@ -28,10 +28,25 @@ export default async function ScreensPage() {
   const proto = headerList.get('x-forwarded-proto') ?? 'http';
   const baseUrl = `${proto}://${host}`;
 
+  const siteEntry = {
+    kind: 'shop' as const,
+    id: 'site',
+    label: 'الموقع العام',
+    detail: '',
+    path: '/shop',
+    url: `${baseUrl}/shop`,
+    qr: await QRCode.toString(`${baseUrl}/shop`, { type: 'svg', margin: 0, width: 160 }),
+  };
+
   const branches = await listScreens(db, actor);
   const withCodes = await Promise.all(
     branches.map(async (branch) => ({
       ...branch,
+      shop: {
+        ...branch.shop,
+        url: `${baseUrl}${branch.shop.path}`,
+        qr: await QRCode.toString(`${baseUrl}${branch.shop.path}`, { type: 'svg', margin: 0, width: 160 }),
+      },
       pickup: branch.pickup
         ? { ...branch.pickup, url: `${baseUrl}${branch.pickup.path}`, qr: await QRCode.toString(`${baseUrl}${branch.pickup.path}`, { type: 'svg', margin: 0, width: 160 }) }
         : null,
@@ -58,7 +73,7 @@ export default async function ScreensPage() {
         <h1 className="text-xl font-semibold">{t('screens.title')}</h1>
         <p className="text-sm text-neutral-500">{t('screens.subtitle')}</p>
       </header>
-      <ScreensAdmin branches={withCodes} />
+      <ScreensAdmin site={siteEntry} branches={withCodes} />
     </div>
   );
 }

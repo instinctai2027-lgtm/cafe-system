@@ -3,6 +3,7 @@ import { listPickupOrders } from '@/server/services/public-site';
 import { resolveBranchByKioskToken } from '@/server/services/table-context';
 import { getLocale } from '@/lib/i18n/server';
 import { translate } from '@/lib/i18n/dictionary';
+import { FullscreenToggle } from '@/components/fullscreen-toggle';
 import { LiveRefresh } from '@/components/live-refresh';
 
 export const dynamic = 'force-dynamic';
@@ -33,8 +34,11 @@ export default async function PickupDisplayPage({ params }: { params: Promise<{ 
   const ready = await listPickupOrders(db, branch.id);
 
   return (
-    <main className="flex min-h-dvh flex-col gap-8 bg-neutral-950 p-10 text-white">
+    <main className="relative flex min-h-dvh flex-col gap-8 bg-neutral-950 p-10 text-white">
       <LiveRefresh branchId={branch.id} kioskToken={token} fallbackMs={15_000} />
+      <div className="absolute end-4 top-4 text-neutral-600">
+        <FullscreenToggle />
+      </div>
       <header className="flex flex-col items-center gap-1">
         <h1 className="text-5xl font-semibold tracking-tight">جاهز للاستلام</h1>
         <p className="text-2xl text-neutral-400" dir="ltr">

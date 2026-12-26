@@ -19,8 +19,11 @@ import { writeAuditLog } from './audit';
 
 export type ScreenTokenKind = 'display' | 'table' | 'kiosk';
 
+/** What a row is: the three token kinds, plus the public shop page. */
+export type ScreenEntryKind = ScreenTokenKind | 'shop';
+
 export interface ScreenEntry {
-  readonly kind: ScreenTokenKind;
+  readonly kind: ScreenEntryKind;
   readonly id: string;
   readonly label: string;
   readonly detail: string;
@@ -31,6 +34,8 @@ export interface BranchScreens {
   readonly branchId: string;
   readonly branchName: string;
   readonly pickup: ScreenEntry | null;
+  /** The branch's page on the customer site: no token, just the branch. */
+  readonly shop: ScreenEntry;
   readonly displays: ScreenEntry[];
   readonly tables: ScreenEntry[];
 }
@@ -80,6 +85,13 @@ export async function listScreens(db: Db, actor: SessionActor): Promise<BranchSc
   return branchRows.map((branch) => ({
     branchId: branch.id,
     branchName: branch.name,
+    shop: {
+      kind: 'shop' as const,
+      id: branch.id,
+      label: 'موقع العميل',
+      detail: branch.name,
+      path: `/shop/${branch.id}`,
+    },
     pickup: branch.kioskToken
       ? {
           kind: 'kiosk' as const,

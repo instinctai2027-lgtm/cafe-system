@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 
 import { apiFetch } from '@/lib/ui/api';
+import { errorMessage } from '@/lib/ui/error-message';
 import { useI18n } from '@/lib/i18n/client';
 import { formatMoney } from '@/lib/ui/format';
 
@@ -74,7 +75,9 @@ export function CustomerCart({
       setQuantities({});
       setIdempotencyKey(crypto.randomUUID());
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : t('error.unknown'));
+      // The server answers in codes; the customer reads a sentence in their own
+      // language, never the English text the API happens to carry.
+      setError(errorMessage(caught, t, 'error.unknown', { INSUFFICIENT_STOCK: 'c.outOfStock' }));
     } finally {
       setBusy(false);
     }

@@ -45,3 +45,21 @@ describe('error messages', () => {
     ).toBe(translate('ar', 'account.wrongCurrent'));
   });
 });
+
+describe('customer cart messages', () => {
+  it('turns an out-of-stock refusal into the customer sentence, in both languages', () => {
+    const arT = (key: Parameters<typeof translate>[1]) => translate('ar', key);
+    const enT = (key: Parameters<typeof translate>[1]) => translate('en', key);
+
+    expect(errorMessage({ code: 'INSUFFICIENT_STOCK' }, arT, 'error.unknown', { INSUFFICIENT_STOCK: 'c.outOfStock' })).toBe(
+      translate('ar', 'c.outOfStock'),
+    );
+    expect(errorMessage({ code: 'INSUFFICIENT_STOCK' }, enT, 'error.unknown', { INSUFFICIENT_STOCK: 'c.outOfStock' })).toBe(
+      translate('en', 'c.outOfStock'),
+    );
+    // and it never falls through to the English sentence the API carries
+    expect(
+      errorMessage({ code: 'INSUFFICIENT_STOCK' }, arT, 'error.unknown', { INSUFFICIENT_STOCK: 'c.outOfStock' }),
+    ).not.toContain('stock');
+  });
+});

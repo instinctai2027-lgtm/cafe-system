@@ -98,7 +98,20 @@ export const orderItemStatusEnum = pgEnum('order_item_status', [
   'CANCELLED',
 ]);
 
-export const paymentMethodEnum = pgEnum('payment_method', ['CASH', 'CARD', 'WALLET']);
+/**
+ * How the customer paid.
+ *
+ * CASH and CARD are settled at the counter. WALLET is the cafe's own stored
+ * balance. EWALLET and INSTAPAY are transfers the customer makes on their phone,
+ * which is why the display shows the cashier's number while they do it.
+ */
+export const paymentMethodEnum = pgEnum('payment_method', [
+  'CASH',
+  'CARD',
+  'WALLET',
+  'EWALLET',
+  'INSTAPAY',
+]);
 
 export const discountKindEnum = pgEnum('discount_kind', ['PERCENT', 'AMOUNT']);
 

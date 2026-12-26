@@ -148,6 +148,13 @@
       "when": 1798304902873,
       "tag": "0020_dizzy_golden_guardian",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798306513067,
+      "tag": "0021_living_firebird",
+      "breakpoints": true
     }
   ]
 }

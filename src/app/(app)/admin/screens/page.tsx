@@ -1,0 +1,64 @@
+import { headers } from 'next/headers';
+import QRCode from 'qrcode';
+
+import { getDb } from '@/db';
+import { requirePagePermission } from '@/server/auth/page';
+import { listScreens } from '@/server/services/screens-admin';
+import { getLocale } from '@/lib/i18n/server';
+import { translate } from '@/lib/i18n/dictionary';
+import { ScreensAdmin } from './screens-admin';
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * Every screen and printed code a branch runs on, generated from inside the app.
+ *
+ * Each entry is a full link plus a QR of that link, made here with a local
+ * library: a link that carries a screen token must never be handed to an outside
+ * image service to be drawn.
+ */
+export default async function ScreensPage() {
+  const actor = await requirePagePermission('admin:manage');
+  const db = getDb();
+  const locale = await getLocale();
+  const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
+
+  const headerList = await headers();
+  const host = headerList.get('x-forwarded-host') ?? headerList.get('host') ?? 'localhost:3000';
+  const proto = headerList.get('x-forwarded-proto') ?? 'http';
+  const baseUrl = `${proto}://${host}`;
+
+  const branches = await listScreens(db, actor);
+  const withCodes = await Promise.all(
+    branches.map(async (branch) => ({
+      ...branch,
+      pickup: branch.pickup
+        ? { ...branch.pickup, url: `${baseUrl}${branch.pickup.path}`, qr: await QRCode.toString(`${baseUrl}${branch.pickup.path}`, { type: 'svg', margin: 0, width: 160 }) }
+        : null,
+      displays: await Promise.all(
+        branch.displays.map(async (entry) => ({
+          ...entry,
+          url: `${baseUrl}${entry.path}`,
+          qr: await QRCode.toString(`${baseUrl}${entry.path}`, { type: 'svg', margin: 0, width: 160 }),
+        })),
+      ),
+      tables: await Promise.all(
+        branch.tables.map(async (entry) => ({
+          ...entry,
+          url: `${baseUrl}${entry.path}`,
+          qr: await QRCode.toString(`${baseUrl}${entry.path}`, { type: 'svg', margin: 0, width: 160 }),
+        })),
+      ),
+    })),
+  );
+
+  return (
+    <div className="flex flex-col gap-4">
+      <header>
+        <h1 className="text-xl font-semibold">{t('screens.title')}</h1>
+        <p className="text-sm text-neutral-500">{t('screens.subtitle')}</p>
+      </header>
+      <ScreensAdmin branches={withCodes} />
+    </div>
+  );
+}

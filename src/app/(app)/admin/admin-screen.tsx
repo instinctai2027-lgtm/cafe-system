@@ -121,6 +121,9 @@ export function AdminScreen({ branches, branchId, currency, products, inventory,
             <Link href="/admin/audit" className="inline-block text-xs font-medium text-neutral-600 underline">
               {t('audit.title')}
             </Link>
+            <Link href="/admin/screens" className="inline-block text-xs font-medium text-neutral-600 underline">
+              {t('screens.title')}
+            </Link>
           </div>
         </div>
         {branches.length > 1 ? (

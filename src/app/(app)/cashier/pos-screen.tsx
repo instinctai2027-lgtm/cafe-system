@@ -78,6 +78,9 @@ export function PosScreen({
   // clearing the till must not wipe it, so the pointer is held until the next
   // item is rung up.
   const [paidOrderId, setPaidOrderId] = useState<string | null>(null);
+  const [shift, setShift] = useState<string | null>(shiftId);
+  const [floatInput, setFloatInput] = useState('0');
+  const [openingShift, setOpeningShift] = useState(false);
   const [account, setAccount] = useState<{ walletBalanceMinor: number; points: number } | null>(null);
   const [pointsInput, setPointsInput] = useState('');
   const [draft, setDraft] = useState<{
@@ -242,7 +245,7 @@ export function PosScreen({
       body: JSON.stringify({
         method,
         amountMinor: dueMinor,
-        shiftId: shiftId ?? null,
+        shiftId: shift ?? null,
       }),
     });
 
@@ -309,7 +312,44 @@ export function PosScreen({
               {t('cashier.tabOnline')} · {onlineOrders.length}
             </button>
           </div>
-          {!shiftId ? <span className="text-xs text-amber-700">{t('cashier.noShift')}</span> : null}
+          {shift ? (
+            <span className="text-xs text-emerald-700">{t('cashier.shiftOpened')}</span>
+          ) : (
+            <div className="flex items-end gap-1">
+              <label className="flex flex-col gap-0.5 text-[10px] text-neutral-500">
+                {t('cashier.openingFloat')}
+                <input
+                  className="w-20 rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                  inputMode="decimal"
+                  value={floatInput}
+                  onChange={(event) => setFloatInput(event.target.value)}
+                />
+              </label>
+              <button
+                type="button"
+                disabled={openingShift}
+                onClick={() => {
+                  setOpeningShift(true);
+                  setNotice(null);
+                  void apiFetch<{ shift: { id: string } }>('/api/shifts', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      branchId,
+                      openingFloatMinor: Math.max(0, Math.round(Number(floatInput) * 100) || 0),
+                    }),
+                  })
+                    .then((data) => setShift(data.shift.id))
+                    .catch((caught) =>
+                      setNotice({ tone: 'error', text: errorMessage(caught, t, 'error.unknown') }),
+                    )
+                    .finally(() => setOpeningShift(false));
+                }}
+                className="rounded-md bg-neutral-900 px-3 py-2 text-xs font-medium text-white disabled:opacity-50"
+              >
+                {t('cashier.openShift')}
+              </button>
+            </div>
+          )}
         </div>
       </div>
 

@@ -19,6 +19,8 @@ export interface BranchView {
   readonly receiptHeader: string | null;
   readonly receiptFooter: string | null;
   readonly serviceMode: 'WAITER_SERVICE' | 'SELF_SERVICE';
+  readonly loyaltyPointsPerUnit: number;
+  readonly loyaltyMaxRedeemBp: number;
 }
 
 export async function listBranchesForActor(db: Db, actor: SessionActor): Promise<BranchView[]> {
@@ -60,6 +62,8 @@ function toView(row: typeof branches.$inferSelect): BranchView {
     taxRateBp: row.taxRateBp,
     receiptHeader: row.receiptHeader,
     receiptFooter: row.receiptFooter,
+    loyaltyPointsPerUnit: row.loyaltyPointsPerUnit,
+    loyaltyMaxRedeemBp: row.loyaltyMaxRedeemBp,
   };
 }
 
@@ -218,6 +222,10 @@ export interface UpdateBranchInput {
   readonly receiptFooter?: string | null;
   readonly isActive?: boolean;
   readonly serviceMode?: 'WAITER_SERVICE' | 'SELF_SERVICE';
+  /** Loyalty points a customer earns per whole unit of currency spent. */
+  readonly loyaltyPointsPerUnit?: number;
+  /** The share of an order's value that points may cover, in basis points. */
+  readonly loyaltyMaxRedeemBp?: number;
 }
 
 export async function updateBranchSettings(db: Database, input: UpdateBranchInput): Promise<BranchView> {
@@ -229,6 +237,17 @@ export async function updateBranchSettings(db: Database, input: UpdateBranchInpu
   // them. Everything else on the branch stays available to the manager.
   if (input.taxRateBp !== undefined || input.serviceChargeBp !== undefined) {
     assertCan(input.actor, 'branch:rates', input.branchId);
+  }
+  // Points decide what a customer's order is worth, so they carry the same weight
+  // as the tax and service rates: the owner sets them, a manager does not.
+  if (input.loyaltyPointsPerUnit !== undefined || input.loyaltyMaxRedeemBp !== undefined) {
+    assertCan(input.actor, 'branch:rates', input.branchId);
+    if (input.loyaltyPointsPerUnit !== undefined && (input.loyaltyPointsPerUnit < 0 || input.loyaltyPointsPerUnit > 10_000)) {
+      throw errors.validation('Points per unit must be between 0 and 10000.');
+    }
+    if (input.loyaltyMaxRedeemBp !== undefined && (input.loyaltyMaxRedeemBp < 0 || input.loyaltyMaxRedeemBp > 10_000)) {
+      throw errors.validation('The share of an order points may cover must be between 0 and 100 percent.');
+    }
   }
   assertSettings(input);
 
@@ -255,6 +274,10 @@ export async function updateBranchSettings(db: Database, input: UpdateBranchInpu
     if (changes.receiptFooter !== undefined) patch.receiptFooter = changes.receiptFooter;
     if (changes.isActive !== undefined) patch.isActive = changes.isActive;
     if (changes.serviceMode !== undefined) patch.serviceMode = changes.serviceMode;
+    if (changes.loyaltyPointsPerUnit !== undefined) {
+      patch.loyaltyPointsPerUnit = changes.loyaltyPointsPerUnit;
+    }
+    if (changes.loyaltyMaxRedeemBp !== undefined) patch.loyaltyMaxRedeemBp = changes.loyaltyMaxRedeemBp;
 
     const updated = await tx
       .update(branches)
@@ -271,6 +294,8 @@ export async function updateBranchSettings(db: Database, input: UpdateBranchInpu
       entityType: 'branch',
       entityId: branchId,
       before: {
+        loyaltyPointsPerUnit: before.loyaltyPointsPerUnit,
+        loyaltyMaxRedeemBp: before.loyaltyMaxRedeemBp,
         name: before.name,
         currency: before.currency,
         timezone: before.timezone,
@@ -279,6 +304,8 @@ export async function updateBranchSettings(db: Database, input: UpdateBranchInpu
         isActive: before.isActive,
       },
       after: {
+        loyaltyPointsPerUnit: updated[0]!.loyaltyPointsPerUnit,
+        loyaltyMaxRedeemBp: updated[0]!.loyaltyMaxRedeemBp,
         name: updated[0]!.name,
         currency: updated[0]!.currency,
         timezone: updated[0]!.timezone,

@@ -20,6 +20,8 @@ type Branch = {
   receiptHeader: string | null;
   receiptFooter: string | null;
   isActive: boolean;
+  loyaltyPointsPerUnit: number;
+  loyaltyMaxRedeemBp: number;
 };
 
 type Translate = (key: Parameters<typeof translate>[1]) => string;
@@ -127,6 +129,8 @@ export function BranchSettings({ locale, branch }: { locale: Locale; branch: Bra
     phone: branch.phone ?? '',
     receiptHeader: branch.receiptHeader ?? '',
     receiptFooter: branch.receiptFooter ?? '',
+    loyaltyPoints: String(branch.loyaltyPointsPerUnit),
+    loyaltyMaxPercent: percent(branch.loyaltyMaxRedeemBp),
   });
 
   return (
@@ -146,6 +150,8 @@ export function BranchSettings({ locale, branch }: { locale: Locale; branch: Bra
             phone: form.phone || null,
             receiptHeader: form.receiptHeader || null,
             receiptFooter: form.receiptFooter || null,
+            loyaltyPointsPerUnit: Math.max(0, Math.round(Number(form.loyaltyPoints) || 0)),
+            loyaltyMaxRedeemBp: Math.round(Number(form.loyaltyMaxPercent) * 100),
           }, t);
           setMessage(error ?? t('users.saved'));
           if (!error) router.refresh();
@@ -233,6 +239,24 @@ export function BranchSettings({ locale, branch }: { locale: Locale; branch: Bra
           value={form.receiptFooter}
           onChange={(event) => setForm({ ...form, receiptFooter: event.target.value })}
           className="w-48 rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+        />
+      </label>
+      <label className="flex flex-col gap-1 text-xs">
+        <span className="text-neutral-500">{t('branches.loyaltyPoints')}</span>
+        <input
+          className="w-24 rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+          inputMode="numeric"
+          value={form.loyaltyPoints}
+          onChange={(event) => setForm({ ...form, loyaltyPoints: event.target.value })}
+        />
+      </label>
+      <label className="flex flex-col gap-1 text-xs">
+        <span className="text-neutral-500">{t('branches.loyaltyMax')}</span>
+        <input
+          className="w-24 rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+          inputMode="decimal"
+          value={form.loyaltyMaxPercent}
+          onChange={(event) => setForm({ ...form, loyaltyMaxPercent: event.target.value })}
         />
       </label>
       <button

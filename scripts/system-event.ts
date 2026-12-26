@@ -5,8 +5,8 @@ import { writeSystemEvent } from '@/server/services/audit';
 
 async function main() {
   const url = readFileSync('/tmp/dburl.txt', 'utf8').trim();
-  const handle = createDbHandle(url);
-  const db = handle.db;
+  const handle = createDbHandle(url) as any;
+  const db: any = handle.db;
   const org = (await db.execute(sql`select id, name from organizations order by created_at limit 1`)).rows[0] as
     | { id: string; name: string }
     | undefined;

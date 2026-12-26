@@ -28,8 +28,8 @@ const TABLES = [
   'shifts', 'display_state', 'manager_calls', 'audit_logs',
 ];
 
-const handle = createDbHandle(url);
-const db = handle.db;
+const handle = createDbHandle(url) as any;
+const db: any = handle.db;
 
 async function counts(): Promise<Record<string, number>> {
   const out: Record<string, number> = {};
@@ -98,7 +98,7 @@ async function main() {
   const owner = ownerRows.rows[0] as { id: string; email: string; is_active: boolean; has_pw: boolean } | undefined;
   if (!owner) throw new Error('Owner account not found - refusing to purge.');
 
-  await db.transaction(async (tx) => {
+  await db.transaction(async (tx: any) => {
     for (const step of STEPS) await tx.execute(sql.raw(step));
   });
 

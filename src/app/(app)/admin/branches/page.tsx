@@ -78,6 +78,8 @@ export default async function BranchesPage() {
                   phone: branch.phone,
                   receiptHeader: branch.receiptHeader,
                   receiptFooter: branch.receiptFooter,
+                  loyaltyPointsPerUnit: branch.loyaltyPointsPerUnit,
+                  loyaltyMaxRedeemBp: branch.loyaltyMaxRedeemBp,
                   isActive: branch.isActive,
                 }}
               />

@@ -20,6 +20,8 @@ const patchSchema = z
     receiptFooter: z.string().max(200).nullable().optional(),
     isActive: z.boolean().optional(),
     serviceMode: z.enum(['WAITER_SERVICE', 'SELF_SERVICE']).optional(),
+    loyaltyPointsPerUnit: z.number().int().min(0).max(10_000).optional(),
+    loyaltyMaxRedeemBp: z.number().int().min(0).max(10_000).optional(),
   })
   .strict();
 

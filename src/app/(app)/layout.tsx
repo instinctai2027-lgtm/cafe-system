@@ -23,6 +23,7 @@ const NAV = [
   { href: '/admin/discount-codes', key: 'nav.codes' as const, permission: 'admin:manage' as const },
   { href: '/admin/dashboard', key: 'nav.dashboard' as const, permission: 'report:read' as const },
   { href: '/admin/orders', key: 'nav.orders' as const, permission: 'order:read' as const },
+  { href: '/admin/inventory', key: 'nav.inventory' as const, permission: 'inventory:read' as const },
   { href: '/admin/refunds', key: 'nav.refunds' as const, permission: 'order:refund' as const },
   { href: '/admin/shifts', key: 'nav.shifts' as const, permission: 'report:read' as const },
   { href: '/reports', key: 'nav.reports' as const, permission: 'report:read' as const },

@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Database, Db } from '@/db';
 import { inventoryItems, inventoryLedger } from '@/db/schema';
 import { assertBranchAccess, assertCan, resolveTenantScope } from '@/server/auth/actor';
@@ -126,4 +126,50 @@ export async function adjustStock(
 
     return { inventoryItemId: params.inventoryItemId, quantityMilli: row.quantityMilli };
   });
+}
+
+export interface LedgerRowView {
+  readonly id: string;
+  readonly deltaMilli: number;
+  readonly balanceAfterMilli: number;
+  readonly reason: string;
+  readonly note: string | null;
+  readonly createdAt: string;
+}
+
+/**
+ * The movement history of the stock.
+ *
+ * Every change to a quantity is a row here - a sale that consumed it, a delivery
+ * that added it, a wastage somebody recorded - so a number on the stock screen can
+ * always be traced back to the rows that produced it.
+ */
+export async function listInventoryLedger(
+  db: Db,
+  params: { actor: SessionActor; branchId: string; itemId?: string; limit?: number },
+): Promise<LedgerRowView[]> {
+  const tenantId = resolveTenantScope(params.actor, params.actor.tenantId);
+  assertBranchAccess(params.actor, tenantId, params.branchId);
+  assertCan(params.actor, 'inventory:read', params.branchId);
+
+  const conditions = [eq(inventoryLedger.tenantId, tenantId), eq(inventoryLedger.branchId, params.branchId)];
+  if (params.itemId) conditions.push(eq(inventoryLedger.inventoryItemId, params.itemId));
+
+  const rows = await withReadRetry(() =>
+    db
+      .select()
+      .from(inventoryLedger)
+      .where(and(...conditions))
+      .orderBy(desc(inventoryLedger.createdAt))
+      .limit(Math.min(params.limit ?? 100, 300)),
+  );
+
+  return rows.map((row) => ({
+    id: row.id,
+    deltaMilli: row.deltaMilli,
+    balanceAfterMilli: row.balanceAfterMilli,
+    reason: row.reason,
+    note: row.note,
+    createdAt: row.createdAt.toISOString(),
+  }));
 }

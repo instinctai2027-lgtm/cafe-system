@@ -57,14 +57,19 @@ export async function HealthBanner() {
       <p className="font-semibold">
         {translate(locale, failing ? 'health.bannerFail' : 'health.bannerWarn')}
       </p>
+      {/*
+       * One complete sentence per check. The pieces used to be laid out as separate
+       * flex items with no punctuation, so at a narrow width they ran together into
+       * a line nobody could read ("أوردرات واقفة 4 أوردر بزره المعدل الطبيعي...").
+       */}
       <ul className="mt-1.5 flex flex-col gap-1">
         {checks.map((check) => (
-          <li key={check.key} className="flex flex-wrap items-baseline gap-x-2">
-            <span className="font-medium">{translate(locale, CHECK_KEY_AR[check.key])}</span>
-            <span className="tabular-nums">
-              {translate(locale, CHECK_VALUE_KEY[check.key], { value: String(check.value ?? '—') })}
-            </span>
-            <span className="opacity-80">{translate(locale, check.status === 'fail' ? 'health.note.fail' : 'health.note.warn')}</span>
+          <li key={check.key} className="tabular-nums">
+            {translate(locale, 'health.bannerLine', {
+              check: translate(locale, CHECK_KEY_AR[check.key]),
+              value: translate(locale, CHECK_VALUE_KEY[check.key], { value: String(check.value ?? '—') }),
+              note: translate(locale, check.status === 'fail' ? 'health.note.fail' : 'health.note.warn'),
+            })}
           </li>
         ))}
       </ul>

@@ -776,6 +776,48 @@ export const customers = pgTable(
 );
 
 /* -------------------------------------------------------------------------- */
+/* Manager calls                                                              */
+/* -------------------------------------------------------------------------- */
+
+export const managerCallStatusEnum = pgEnum('manager_call_status', ['OPEN', 'ACKNOWLEDGED']);
+
+/**
+ * A member of staff calling the branch manager to their side.
+ *
+ * A row rather than a toast: the manager may be in the back, off the floor, or
+ * looking at another screen, so the call has to wait for them somewhere. The
+ * branch is on the row because only that branch's manager (and the organisation's
+ * owners) may see or acknowledge it - a manager of another branch must never learn
+ * that this one is short-staffed.
+ */
+export const managerCalls = pgTable(
+  'manager_calls',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    branchId: uuid('branch_id').notNull(),
+    calledByUserId: uuid('called_by_user_id').notNull(),
+    /** Snapshot of who called, so the list reads right after a rename. */
+    calledByName: text('called_by_name').notNull(),
+    status: managerCallStatusEnum('status').notNull().default('OPEN'),
+    note: text('note'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    acknowledgedAt: timestamp('acknowledged_at', { withTimezone: true }),
+    acknowledgedByUserId: uuid('acknowledged_by_user_id'),
+  },
+  (t) => [
+    index('manager_calls_branch_status_idx').on(t.tenantId, t.branchId, t.status, t.createdAt),
+    foreignKey({
+      name: 'manager_calls_branch_fk',
+      columns: [t.tenantId, t.branchId],
+      foreignColumns: [branches.tenantId, branches.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+/* -------------------------------------------------------------------------- */
 /* Campaigns                                                                  */
 /* -------------------------------------------------------------------------- */
 

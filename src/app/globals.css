@@ -5,7 +5,14 @@
 }
 
 body {
-  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /*
+   * Arabic first. The previous stack named no Arabic-capable family, so every
+   * Arabic glyph came from whatever the browser fell back to - which is why a
+   * short heading like «أكل» rendered in a different face, and looked larger, than
+   * the headings around it. These families carry Arabic and Latin both, in the
+   * order Windows, macOS and Android/Linux have them.
+   */
+  font-family: 'Segoe UI', Tahoma, 'Noto Sans Arabic', 'Geeza Pro', 'Noto Naskh Arabic', system-ui, sans-serif;
 }
 
 /* Thermal receipt: the preview on screen uses the same 72 mm column that an

@@ -53,23 +53,23 @@ export function formatAlert(report: HealthReport, reason: 'worse' | 'recovered' 
   const failing = report.checks.filter((check) => check.status !== 'ok');
   if (reason === 'recovered') {
     return {
-      subject: 'Cafe System: الوضع رجع طبيعي',
-      text: `Cafe System — الوضع رجع طبيعي.\nكل الفحوصات عدّت في ${report.takenAt}.`,
+      subject: 'Cafe System: عاد الوضع إلى طبيعته',
+      text: `Cafe System — عاد الوضع إلى طبيعته.\nاجتازت جميع الفحوصات في ${report.takenAt}.`,
     };
   }
   const headline =
-    report.status === 'fail' ? 'فيه مشكلة محتاجة تدخل دلوقتي' : 'فيه حاجة بتتعبّ، لسه مش عطل';
+    report.status === 'fail' ? 'توجد مشكلة تحتاج تدخلاً الآن' : 'قياس واحد خارج المعدل الطبيعي، والنظام ما زال يعمل';
   return {
-    subject: `Cafe System: ${report.status === 'fail' ? 'مشكلة' : 'تحذير'}`,
+    subject: `Cafe System: ${report.status === 'fail' ? 'مشكلة' : 'تنبيه'}`,
     text: [
       `Cafe System — ${headline}.`,
-      `الوقت: ${report.takenAt}`,
+      `وقت القياس: ${report.takenAt}`,
       '',
       ...failing.map(describeCheck),
       '',
       report.status === 'fail'
-        ? 'الأرقام دي جاية من قياس حقيقي على النظام، مش من إن السيرفر رد.'
-        : 'ده تحذير مبكر: الأرقام اتعدّت الحد الآمن بس النظام لسه شغال. لو الأرقام زادت هيتحول لعطل.',
+        ? 'هذه الأرقام ناتجة عن قياس فعلي على النظام، وليست مجرد استجابة الخادم.'
+        : 'هذا تنبيه مبكر: تجاوزت الأرقام الحد الآمن والنظام ما زال يعمل. وإذا زادت الأرقام تحوّل التنبيه إلى عطل.',
     ].join('\n'),
   };
 }

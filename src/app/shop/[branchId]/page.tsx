@@ -88,12 +88,19 @@ export default async function ShopBranchPage({ params }: { params: Promise<{ bra
         </section>
       ))}
 
-      <Link
-        href="/shop"
-        className="self-center rounded-xl bg-neutral-900 px-5 py-3 text-sm font-medium text-white"
-      >
-        {t('shop.orderAtTable')}
-      </Link>
+      {/*
+       * In waiter service the order is taken by the waiter at the table, so the
+       * site does not offer an order button that the workflow would not accept.
+       * A "call the waiter" action is a separate feature, not a relabel of this.
+       */}
+      {branch.serviceMode === 'SELF_SERVICE' ? (
+        <Link
+          href="/shop"
+          className="self-center rounded-xl bg-neutral-900 px-5 py-3 text-sm font-medium text-white"
+        >
+          {t('shop.orderAtTable')}
+        </Link>
+      ) : null}
     </main>
   );
 }

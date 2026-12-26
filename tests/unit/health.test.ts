@@ -34,19 +34,19 @@ describe('alert message', () => {
     const message = formatAlert(report, 'worse');
     expect(message.text).toContain('640 مللي ثانية');
     expect(message.text).toContain('قاعدة البيانات');
-    expect(message.text).toContain('بره المعدل الطبيعي، لسه شغال');
+    expect(message.text).toContain('خارج المعدل الطبيعي');
     // Only the check that is actually off appears.
     expect(message.text).not.toContain('أوردرات واقفة');
   });
 
   it('says plainly that a warn is early warning and a fail is an incident', () => {
-    expect(formatAlert(report, 'worse').text).toContain('تحذير مبكر');
-    expect(formatAlert({ ...report, status: 'fail' }, 'worse').text).toContain('محتاجة تدخل دلوقتي');
+    expect(formatAlert(report, 'worse').text).toContain('تنبيه مبكر');
+    expect(formatAlert({ ...report, status: 'fail' }, 'worse').text).toContain('تحتاج تدخلاً الآن');
   });
 
   it('announces recovery rather than going silent', () => {
     const message = formatAlert({ ...report, status: 'ok', checks: [check({})] }, 'recovered');
-    expect(message.text).toContain('رجع طبيعي');
+    expect(message.text).toContain('عاد الوضع إلى طبيعته');
   });
 });
 

@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { requirePageActor } from '@/server/auth/page';
+import { getDb } from '@/db';
 import { hasPermission, permissionsFor } from '@/server/auth/permissions';
 import { SignOutButton } from '@/components/sign-out-button';
 import { LanguageToggle } from '@/components/language-toggle';
@@ -8,6 +9,8 @@ import { getLocale } from '@/lib/i18n/server';
 import { translate } from '@/lib/i18n/dictionary';
 import { roleLabel } from '@/lib/i18n/roles';
 import { HealthBanner } from '@/components/health-banner';
+import { ManagerCalls } from '@/components/manager-calls';
+import { countOpenCalls } from '@/server/services/manager-calls';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,6 +32,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const locale = await getLocale();
   const items = NAV.filter((item) => hasPermission(actor, item.permission));
   const permissionCount = permissionsFor(actor.roles).size;
+  // The call button needs a branch: a tenant-wide role uses the first branch it
+  // covers, which is the one whose floor they are standing on.
+  const callBranchId = actor.branchIds[0] ?? null;
+  const openCalls = await countOpenCalls(getDb(), { actor });
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -48,7 +55,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               </Link>
             ))}
           </nav>
-          <div className="flex items-center gap-2 text-sm text-neutral-500">
+          <div className="relative flex items-center gap-2 text-sm text-neutral-500">
+            {callBranchId ? (
+              <ManagerCalls
+                branchId={callBranchId}
+                canCall={hasPermission(actor, 'order:read', callBranchId) && !hasPermission(actor, 'admin:manage')}
+                canAnswer={hasPermission(actor, 'admin:manage')}
+                openCount={openCalls}
+              />
+            ) : null}
             <span className="hidden sm:inline">{actor.fullName}</span>
             <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs">
               {[...new Set(actor.roles.map((role) => role.code))].map((code) => roleLabel(code, locale)).join('، ') || '—'}

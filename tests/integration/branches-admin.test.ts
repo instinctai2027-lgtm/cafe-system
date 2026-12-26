@@ -6,6 +6,17 @@ import { createBranch, listBranchesForActor, updateBranchSettings } from '@/serv
 import { listAuditLog } from '@/server/services/audit-read';
 import { AppError } from '@/server/errors';
 import { actorFor, closeDb, db, seed } from '../helpers/db';
+import type { SessionActor } from '@/server/auth/actor';
+
+/**
+ * An owner of the demo organisation. The seed has no owner user (the real one is
+ * created at go-live), so the actor is built from the manager's identity with the
+ * owner role: what is under test is the permission mapping, not the seed.
+ */
+async function ownerActor(): Promise<SessionActor> {
+  const base = await actorFor('manager.maadi@demo.local');
+  return { ...base, roles: [{ code: 'OWNER', branchId: null }] } as SessionActor;
+}
 
 beforeAll(async () => {
   await seed();
@@ -17,12 +28,18 @@ afterAll(async () => {
 describe('branch management', () => {
   it('creates a branch and lists it for a tenant admin', async () => {
     const admin = await actorFor('manager.maadi@demo.local');
+    // A manager opens the branch; the tax rate is set by the owner or the
+    // platform admin, never by the manager (see the rates test below).
     const created = await createBranch(db(), {
       actor: admin,
       name: 'New Cairo',
       code: 'new-cairo',
       currency: 'EGP',
       timezone: 'Africa/Cairo',
+    });
+    await updateBranchSettings(db(), {
+      actor: await ownerActor(),
+      branchId: created.branchId,
       taxRateBp: 1400,
     });
 
@@ -41,9 +58,9 @@ describe('branch management', () => {
     const edited = await updateBranchSettings(db(), {
       actor: fresh,
       branchId: created.branchId,
-      serviceChargeBp: 1200,
+      receiptHeader: 'New Cairo Roasters',
     });
-    expect(edited.serviceChargeBp).toBe(1200);
+    expect(edited.receiptHeader).toBe('New Cairo Roasters');
   });
 
   it('refuses a duplicate code, a bad currency and an impossible tax rate', async () => {
@@ -60,7 +77,7 @@ describe('branch management', () => {
   });
 
   it('updates settings, audits the change and keeps the old values in the log', async () => {
-    const admin = await actorFor('manager.maadi@demo.local');
+    const admin = await ownerActor();
     const updated = await updateBranchSettings(db(), {
       actor: admin,
       branchId: SEED.branchMaadi,
@@ -86,13 +103,27 @@ describe('branch management', () => {
     const own = await updateBranchSettings(db(), {
       actor: manager,
       branchId: SEED.branchMaadi,
-      taxRateBp: 1500,
+      receiptHeader: 'Maadi Roasters',
     });
-    expect(own.taxRateBp).toBe(1500);
+    expect(own.receiptHeader).toBe('Maadi Roasters');
 
     await expect(
-      updateBranchSettings(db(), { actor: manager, branchId: SEED.branchZayed, taxRateBp: 500 }),
+      updateBranchSettings(db(), { actor: manager, branchId: SEED.branchZayed, receiptHeader: 'Zayed' }),
     ).rejects.toBeInstanceOf(AppError);
+
+    // Tax and service rates are the owner's decision, on their own branch too.
+    await expect(
+      updateBranchSettings(db(), { actor: manager, branchId: SEED.branchMaadi, taxRateBp: 1500 }),
+    ).rejects.toBeInstanceOf(AppError);
+    await expect(
+      updateBranchSettings(db(), { actor: manager, branchId: SEED.branchMaadi, serviceChargeBp: 900 }),
+    ).rejects.toBeInstanceOf(AppError);
+    const byOwner = await updateBranchSettings(db(), {
+      actor: await ownerActor(),
+      branchId: SEED.branchMaadi,
+      taxRateBp: 1500,
+    });
+    expect(byOwner.taxRateBp).toBe(1500);
   });
 
   it('stores the receipt header and footer per branch', async () => {

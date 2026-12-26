@@ -141,6 +141,13 @@
       "when": 1798300369634,
       "tag": "0019_short_silver_surfer",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798303385836,
+      "tag": "0020_majestic_hellcat",
+      "breakpoints": true
     }
   ]
 }

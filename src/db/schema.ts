@@ -202,6 +202,17 @@ export const branches = pgTable(
     receiptFooter: text('receipt_footer'),
     /** Token embedded in a shared self-service kiosk link for this branch. */
     kioskToken: text('kiosk_token'),
+    /**
+     * Loyalty redemption rule, per branch and set by the owner: how many points
+     * buy one unit of currency, and the largest share of an order that points may
+     * pay for (basis points, 0-10000). Zero points-per-unit means the branch does
+     * not redeem points yet, which is the safe default for an existing branch.
+     */
+    loyaltyPointsPerUnit: integer('loyalty_points_per_unit').notNull().default(0),
+    loyaltyMaxRedeemBp: integer('loyalty_max_redeem_bp').notNull().default(0),
+    /** Where a customer sends the money for an e-wallet or InstaPay payment. */
+    walletNumber: text('wallet_number'),
+    instapayHandle: text('instapay_handle'),
     isActive: boolean('is_active').notNull().default(true),
     /**
      * Existing branches keep the waiter workflow they already run, so the default
@@ -224,6 +235,8 @@ export const branches = pgTable(
       'branches_service_charge_range',
       sql`${t.serviceChargeBp} >= 0 AND ${t.serviceChargeBp} <= 10000`,
     ),
+    check('branches_loyalty_points_range', sql`${t.loyaltyPointsPerUnit} >= 0 AND ${t.loyaltyPointsPerUnit} <= 100000`),
+    check('branches_loyalty_max_redeem_range', sql`${t.loyaltyMaxRedeemBp} >= 0 AND ${t.loyaltyMaxRedeemBp} <= 10000`),
   ],
 );
 

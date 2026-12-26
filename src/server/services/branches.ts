@@ -124,6 +124,11 @@ export interface CreateBranchInput {
 
 export async function createBranch(db: Database, input: CreateBranchInput): Promise<{ branchId: string }> {
   assertCan(input.actor, 'admin:manage');
+  // Opening a branch with a tax or service rate is the same decision as changing
+  // one later, so it needs the same permission.
+  if (input.taxRateBp !== undefined || input.serviceChargeBp !== undefined) {
+    assertCan(input.actor, 'branch:rates');
+  }
   const tenantId = resolveTenantScope(input.actor, input.actor.tenantId);
   assertSettings(input);
 
@@ -219,6 +224,12 @@ export async function updateBranchSettings(db: Database, input: UpdateBranchInpu
   const tenantId = resolveTenantScope(input.actor, input.actor.tenantId);
   assertBranchAccess(input.actor, tenantId, input.branchId);
   assertCan(input.actor, 'admin:manage', input.branchId);
+  // The tax and service-charge rates decide what every customer pays, so they are
+  // not part of a branch manager's remit: the owner or the platform admin sets
+  // them. Everything else on the branch stays available to the manager.
+  if (input.taxRateBp !== undefined || input.serviceChargeBp !== undefined) {
+    assertCan(input.actor, 'branch:rates', input.branchId);
+  }
   assertSettings(input);
 
   const { actor, branchId, ...changes } = input;

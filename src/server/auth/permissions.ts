@@ -35,6 +35,8 @@ export type Permission =
   | 'report:read'
   | 'audit:read'
   | 'admin:manage'
+  /** Changing a branch's tax or service-charge rate: owner and platform admin only. */
+  | 'branch:rates'
   | 'platform:cross_tenant';
 
 const BRANCH_OPERATIONS: readonly Permission[] = [
@@ -64,6 +66,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<RoleCode, readonly Permission[]>>
     'inventory:adjust',
     'audit:read',
     'admin:manage',
+    'branch:rates',
     'platform:cross_tenant',
   ],
   /**
@@ -80,6 +83,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<RoleCode, readonly Permission[]>>
     'inventory:adjust',
     'audit:read',
     'admin:manage',
+    'branch:rates',
   ],
   BRANCH_MANAGER: [
     ...BRANCH_OPERATIONS,

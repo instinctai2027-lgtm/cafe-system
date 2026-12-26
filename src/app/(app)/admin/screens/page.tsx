@@ -5,6 +5,7 @@ import { getDb } from '@/db';
 import { requirePagePermission } from '@/server/auth/page';
 import { listScreens } from '@/server/services/screens-admin';
 import { getLocale } from '@/lib/i18n/server';
+import { customerBaseUrl } from '@/lib/public-url';
 import { translate } from '@/lib/i18n/dictionary';
 import { ScreensAdmin } from './screens-admin';
 
@@ -27,6 +28,9 @@ export default async function ScreensPage() {
   const host = headerList.get('x-forwarded-host') ?? headerList.get('host') ?? 'localhost:3000';
   const proto = headerList.get('x-forwarded-proto') ?? 'http';
   const baseUrl = `${proto}://${host}`;
+  // Menu and table codes are for customers, so they point at the customer site;
+  // the pickup screen and the cashier displays stay on the staff system.
+  const publicBaseUrl = customerBaseUrl(host, proto);
 
   const siteEntry = {
     kind: 'shop' as const,
@@ -34,8 +38,8 @@ export default async function ScreensPage() {
     label: 'الموقع العام',
     detail: '',
     path: '/shop',
-    url: `${baseUrl}/shop`,
-    qr: await QRCode.toString(`${baseUrl}/shop`, { type: 'svg', margin: 0, width: 160 }),
+    url: `${publicBaseUrl}/shop`,
+    qr: await QRCode.toString(`${publicBaseUrl}/shop`, { type: 'svg', margin: 0, width: 160 }),
   };
 
   const branches = await listScreens(db, actor);
@@ -44,8 +48,8 @@ export default async function ScreensPage() {
       ...branch,
       shop: {
         ...branch.shop,
-        url: `${baseUrl}${branch.shop.path}`,
-        qr: await QRCode.toString(`${baseUrl}${branch.shop.path}`, { type: 'svg', margin: 0, width: 160 }),
+        url: `${publicBaseUrl}${branch.shop.path}`,
+        qr: await QRCode.toString(`${publicBaseUrl}${branch.shop.path}`, { type: 'svg', margin: 0, width: 160 }),
       },
       pickup: branch.pickup
         ? { ...branch.pickup, url: `${baseUrl}${branch.pickup.path}`, qr: await QRCode.toString(`${baseUrl}${branch.pickup.path}`, { type: 'svg', margin: 0, width: 160 }) }
@@ -60,8 +64,8 @@ export default async function ScreensPage() {
       tables: await Promise.all(
         branch.tables.map(async (entry) => ({
           ...entry,
-          url: `${baseUrl}${entry.path}`,
-          qr: await QRCode.toString(`${baseUrl}${entry.path}`, { type: 'svg', margin: 0, width: 160 }),
+          url: `${publicBaseUrl}${entry.path}`,
+          qr: await QRCode.toString(`${publicBaseUrl}${entry.path}`, { type: 'svg', margin: 0, width: 160 }),
         })),
       ),
     })),

@@ -4,6 +4,7 @@ import QRCode from 'qrcode';
 import { headers } from 'next/headers';
 import { branches, diningTables, organizations, payments, users } from '@/db/schema';
 import { requirePagePermission } from '@/server/auth/page';
+import { customerBaseUrl } from '@/lib/public-url';
 import { getOrderForActor } from '@/server/services/orders-read';
 import { PrintOnLoad } from './print-on-load';
 
@@ -86,7 +87,9 @@ export default async function ReceiptPage({ params }: { params: Promise<{ orderI
   const host = headerRows.get('x-forwarded-host') ?? headerRows.get('host') ?? '';
   const proto = headerRows.get('x-forwarded-proto') ?? 'https';
   const qrPath = table?.qrToken ? `/order/${table.qrToken}` : `/shop/${order.branchId}`;
-  const qrTarget = host ? `${proto}://${host}${qrPath}` : null;
+  // The code is scanned by a customer, so it opens the customer site rather than
+  // the staff system the receipt was printed from.
+  const qrTarget = `${customerBaseUrl(host, proto)}${qrPath}`;
   const qrDataUrl = qrTarget
     ? await QRCode.toDataURL(qrTarget, { margin: 0, width: 480, errorCorrectionLevel: 'M' })
     : null;

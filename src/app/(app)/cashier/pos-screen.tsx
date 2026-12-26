@@ -74,6 +74,10 @@ export function PosScreen({
   // themselves, so the till shows them where to send it and waits for a tap that
   // says the money arrived.
   const [detailsShown, setDetailsShown] = useState(false);
+  // The order that was just paid stays on the customer screen for its thank-you;
+  // clearing the till must not wipe it, so the pointer is held until the next
+  // item is rung up.
+  const [paidOrderId, setPaidOrderId] = useState<string | null>(null);
   const [account, setAccount] = useState<{ walletBalanceMinor: number; points: number } | null>(null);
   const [pointsInput, setPointsInput] = useState('');
   const [draft, setDraft] = useState<{
@@ -109,6 +113,8 @@ export function PosScreen({
               totalMinor: draft.totalMinor,
             },
     };
+    // A paid order owns the screen until something new is rung up.
+    if (paidOrderId && draft.lineCount === 0) return;
     const key = JSON.stringify(payload);
     // One publish per actual change: adding an item must reach the customer screen
     // at once, and an unchanged cart must not keep re-writing the row.
@@ -118,7 +124,7 @@ export function PosScreen({
       method: 'POST',
       body: JSON.stringify(payload),
     }).catch(() => {});
-  }, [branchId, draft, method, needsDetails, detailsShown]);
+  }, [branchId, draft, method, needsDetails, detailsShown, paidOrderId]);
 
   // A finished sale leaves the till clean: no customer, no method, no code.
   useEffect(() => {
@@ -132,6 +138,10 @@ export function PosScreen({
 
   // The customer's balance and points, read as soon as they are linked: the till
   // can then say "not enough" before it takes any money.
+  useEffect(() => {
+    if (draft.lineCount > 0 && paidOrderId) setPaidOrderId(null);
+  }, [draft.lineCount, paidOrderId]);
+
   useEffect(() => {
     if (!customer) {
       setAccount(null);
@@ -224,12 +234,7 @@ export function PosScreen({
       dueMinor = redeemed.dueMinor;
     }
 
-    // The customer screen shows the cashier's own wallet or InstaPay details while
-    // the payment is being taken, so the person can send the money themselves.
-    void apiFetch('/api/display/publish', {
-      method: 'POST',
-      body: JSON.stringify({ branchId, orderId: created.order.id, paymentMode: method }),
-    }).catch(() => {});
+
 
     await apiFetch(`/api/orders/${created.order.id}/payments`, {
       method: 'POST',
@@ -243,6 +248,13 @@ export function PosScreen({
 
     // The customer walks away with paper: the receipt opens and prints itself.
     window.open(`/print/receipt/${created.order.id}`, '_blank', 'width=420,height=640');
+    // The paid order goes to the customer screen and stays for its thank-you.
+    setPaidOrderId(created.order.id);
+    void apiFetch('/api/display/publish', {
+      method: 'POST',
+      body: JSON.stringify({ branchId, orderId: created.order.id, paymentMode: method }),
+    }).catch(() => {});
+
     setNotice({ tone: 'ok', text: t('cashier.orderPaid', { number: created.order.orderNumber }) });
     resetPanel();
     setDetailsShown(false);

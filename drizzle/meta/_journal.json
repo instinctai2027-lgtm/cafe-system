@@ -85,6 +85,20 @@
       "when": 1798239652445,
       "tag": "0011_loose_red_hulk",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798266301947,
+      "tag": "0012_fresh_champions",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798266516253,
+      "tag": "0013_marvelous_bishop",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { OrderView } from '@/server/services/order-view';
 import { useI18n } from '@/lib/i18n/client';
@@ -298,7 +299,15 @@ export function CashierScreen({
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold">{t('cashier.title')}</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl font-semibold">{t('cashier.title')}</h1>
+            <Link
+              href={`/cashier/new?branch=${branchId}`}
+              className="rounded-md bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white"
+            >
+              {t('cashier.newOrder')}
+            </Link>
+          </div>
           <p className="text-sm text-neutral-500">
             {shift ? t('cashier.shiftOpenSince', { time: formatTime(shift.openedAt) }) : t('cashier.noShift')} · {t('cashier.openOrders', { count: orders.length })}
           </p>

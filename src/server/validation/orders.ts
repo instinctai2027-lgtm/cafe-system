@@ -35,6 +35,8 @@ const orderBaseSchema = z
     serviceType: z.enum(SERVICE_TYPES),
     items: z.array(orderItemInputSchema).min(1).max(60),
     notes: z.string().trim().max(500).nullable().optional(),
+    /** The account this order belongs to. Required for a cashier order. */
+    customerId: z.string().uuid().nullable().optional(),
     customerName: z.string().trim().max(120).nullable().optional(),
     customerPhone: z
       .string()

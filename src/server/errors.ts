@@ -27,6 +27,10 @@ export const ERROR_CODES = [
   'SHIFT_NOT_OPEN',
   'SHIFT_CLOSED',
   'MANAGER_APPROVAL_REQUIRED',
+  'CUSTOMER_REQUIRED',
+  'CUSTOMER_EXISTS',
+  'CUSTOMER_PHONE_INVALID',
+  'CUSTOMER_NAME_INVALID',
   'INVALID_CREDENTIALS',
   'TABLE_TOKEN_INVALID',
   'TENANT_FORBIDDEN',
@@ -57,6 +61,10 @@ const STATUS_BY_CODE: Record<ErrorCode, number> = {
   SHIFT_NOT_OPEN: 409,
   SHIFT_CLOSED: 409,
   MANAGER_APPROVAL_REQUIRED: 403,
+  CUSTOMER_REQUIRED: 422,
+  CUSTOMER_EXISTS: 409,
+  CUSTOMER_PHONE_INVALID: 422,
+  CUSTOMER_NAME_INVALID: 422,
   INVALID_CREDENTIALS: 401,
   TABLE_TOKEN_INVALID: 404,
   TENANT_FORBIDDEN: 403,
@@ -149,6 +157,16 @@ export const errors = {
     new AppError('PAYMENT_EXCEEDS_BALANCE', message, { details }),
   managerApprovalRequired: (message = 'A manager PIN is required for this action.', details?: ErrorDetail[]) =>
     new AppError('MANAGER_APPROVAL_REQUIRED', message, { details }),
+  customerRequired: (
+    message = 'Link a customer to this order before it can be taken.',
+    details?: ErrorDetail[],
+  ) => new AppError('CUSTOMER_REQUIRED', message, { details }),
+  customerExists: (message = 'This number already has an account.', details?: ErrorDetail[]) =>
+    new AppError('CUSTOMER_EXISTS', message, { details }),
+  customerPhoneInvalid: (message = 'Enter an Egyptian mobile number.', details?: ErrorDetail[]) =>
+    new AppError('CUSTOMER_PHONE_INVALID', message, { details }),
+  customerNameInvalid: (message = 'Enter the customer name.', details?: ErrorDetail[]) =>
+    new AppError('CUSTOMER_NAME_INVALID', message, { details }),
   invalidCredentials: (message = 'Email or password is incorrect.') =>
     new AppError('INVALID_CREDENTIALS', message),
   tenantForbidden: (message = 'This resource belongs to another organization.') =>

@@ -34,6 +34,20 @@ export default async function WaiterFloorPage({
     return <p className="text-sm text-neutral-500">No branch is assigned to this account yet.</p>;
   }
 
+  if (branch.serviceMode === 'SELF_SERVICE') {
+    // This branch serves from the counter. The floor is not the workflow here, so
+    // the screen says so instead of offering tables that nobody is serving.
+    return (
+      <div className="flex flex-col gap-2 rounded-xl border border-neutral-200 bg-white p-4">
+        <h1 className="text-lg font-semibold">{t('waiter.selfServiceTitle')}</h1>
+        <p className="text-sm text-neutral-600">{t('waiter.selfServiceBody')}</p>
+        <Link href={`/cashier?branch=${branch.id}`} className="text-sm underline">
+          {t('waiter.goToTill')}
+        </Link>
+      </div>
+    );
+  }
+
   const tables = await listTables(db, { tenantId: actor.tenantId, branchId: branch.id });
   const floors = [...new Set(tables.map((table) => table.floor ?? '—'))];
 

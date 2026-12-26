@@ -68,6 +68,7 @@ export default async function BranchesPage() {
                   currency: branch.currency,
                   timezone: branch.timezone,
                   serviceChargeBp: branch.serviceChargeBp,
+                  serviceMode: branch.serviceMode,
                   taxRateBp: branch.taxRateBp,
                   address: branch.address,
                   phone: branch.phone,

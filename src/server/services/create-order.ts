@@ -1,7 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { Database, Db } from '@/db';
 import { withTransaction } from '@/db';
-import { diningTables, orderItems, orders } from '@/db/schema';
+import { customers, diningTables, orderItems, orders } from '@/db/schema';
 import type { Order } from '@/db/schema';
 import { canonicalJson } from '@/lib/canonical-json';
 import { sha256Hex } from '@/lib/ids';
@@ -12,6 +12,7 @@ import { isUniqueViolation } from '@/server/db-errors';
 import { errors } from '@/server/errors';
 import type { CreateOrderInput, CreatePublicOrderInput } from '@/server/validation/orders';
 import { writeAuditLog } from './audit';
+import { assertCustomerLink } from './customers';
 import { deductStock } from './inventory';
 import { loadBranchContext, loadMenuContext, type BranchContext } from './menu-context';
 import { loadOrderView, toOrderView, type OrderView } from './order-view';
@@ -45,6 +46,8 @@ interface ResolvedScope {
   readonly tenantId: string;
   readonly branch: BranchContext;
   readonly tableId: string | null;
+  /** The customer account this order belongs to, when one is linked. */
+  readonly customerId: string | null;
   readonly source: OrderSource;
   readonly serviceType: ServiceType;
   readonly actor: SessionActor | null;
@@ -90,17 +93,49 @@ export async function createStaffOrder(
     tableId = null;
   }
 
+  /**
+   * A cashier order must name the customer it belongs to.
+   *
+   * The counter is the only place where a person is standing in front of the
+   * staff, so it is the only channel where the link can be taken reliably; a
+   * table, kiosk or website order may arrive before anybody is identified, and
+   * those channels keep working exactly as they did.
+   */
+  const customerId = params.input.customerId ?? null;
+  if (params.input.source === 'POS' && !customerId) {
+    throw errors.customerRequired('Link a customer to this order before it can be taken.', [
+      { field: 'customerId', message: 'Required for a cashier order' },
+    ]);
+  }
+  let linked: { id: string; name: string; phone: string } | null = null;
+  if (customerId) {
+    linked = await assertCustomerLink(db, { actor: params.actor, tenantId, customerId });
+  }
+
   const scope: ResolvedScope = {
     tenantId,
     branch,
     tableId,
+    customerId,
     source: params.input.source,
     serviceType: params.input.serviceType,
     actor: params.actor,
     publicRequest: false,
   };
 
-  return executeCreate(db, scope, params.input, params.idempotencyKey, params.meta ?? {});
+  return executeCreate(
+    db,
+    scope,
+    {
+      ...params.input,
+      // Snapshot the name and number onto the order: the receipt is a record of
+      // the sale, not a live view of the customer's account.
+      customerName: params.input.customerName ?? linked?.name ?? null,
+      customerPhone: params.input.customerPhone ?? linked?.phone ?? null,
+    },
+    params.idempotencyKey,
+    params.meta ?? {},
+  );
 }
 
 export async function createPublicOrder(
@@ -132,10 +167,27 @@ export async function createPublicOrder(
     throw errors.conflict('This branch is not accepting orders right now.');
   }
 
+  const customerId = params.input.customerId ?? null;
+  if (customerId) {
+    // A public order may name its customer (the website signs them in), but the
+    // link is checked against this tenant all the same.
+    const rows = await db
+      .select({ id: customers.id })
+      .from(customers)
+      .where(and(eq(customers.tenantId, branch.tenantId), eq(customers.id, customerId)))
+      .limit(1);
+    if (!rows[0]) {
+      throw errors.validation('That customer is not in this organisation.', [
+        { field: 'customerId', message: customerId },
+      ]);
+    }
+  }
+
   const scope: ResolvedScope = {
     tenantId: branch.tenantId,
     branch,
     tableId,
+    customerId,
     source: params.input.source,
     serviceType: params.input.serviceType,
     actor: null,
@@ -214,6 +266,7 @@ async function executeCreate(
           branchId: scope.branch.id,
           orderNumber,
           tableId: scope.tableId,
+          customerId: scope.customerId,
           status,
           source: scope.source,
           serviceType: scope.serviceType,
@@ -414,6 +467,7 @@ function hashRequest(scope: ResolvedScope, input: OrderInput): string {
       status: input.status ?? 'SUBMITTED',
       items,
       notes: input.notes ?? null,
+      customerId: input.customerId ?? null,
       customerName: input.customerName ?? null,
       customerPhone: input.customerPhone ?? null,
     }),

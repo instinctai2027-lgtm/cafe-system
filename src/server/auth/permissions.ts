@@ -21,6 +21,9 @@ export type Permission =
   | 'order:discount'
   | 'order:refund'
   | 'order:void'
+  | 'customer:read'
+  | 'customer:create'
+  | 'customer:link'
   | 'kitchen:read'
   | 'kitchen:update'
   | 'menu:read'
@@ -35,6 +38,7 @@ export type Permission =
   | 'platform:cross_tenant';
 
 const BRANCH_OPERATIONS: readonly Permission[] = [
+  'customer:read',
   'order:create',
   'order:read',
   'order:submit',
@@ -67,7 +71,16 @@ export const ROLE_PERMISSIONS: Readonly<Record<RoleCode, readonly Permission[]>>
    * deliberately nothing outside it: no `platform:cross_tenant`. A partnership
    * has several of these, all equal.
    */
-  OWNER: [...BRANCH_OPERATIONS, 'order:void', 'menu:manage', 'inventory:adjust', 'audit:read', 'admin:manage'],
+  OWNER: [
+    ...BRANCH_OPERATIONS,
+    'customer:create',
+    'customer:link',
+    'order:void',
+    'menu:manage',
+    'inventory:adjust',
+    'audit:read',
+    'admin:manage',
+  ],
   BRANCH_MANAGER: [
     ...BRANCH_OPERATIONS,
     'order:void',
@@ -75,8 +88,11 @@ export const ROLE_PERMISSIONS: Readonly<Record<RoleCode, readonly Permission[]>>
     'inventory:adjust',
     'audit:read',
     'admin:manage',
-  ],
+    'customer:create',
+    'customer:link',
+    ],
   CASHIER: [
+    'customer:read',
     'order:create',
     'order:read',
     'order:submit',
@@ -90,10 +106,13 @@ export const ROLE_PERMISSIONS: Readonly<Record<RoleCode, readonly Permission[]>>
     'shift:open',
     'shift:close',
     'report:read',
-  ],
+    'customer:create',
+    'customer:link',
+    ],
   // Waiters may cancel a draft or an order they just sent, but any cancellation
   // after submission needs a manager PIN (enforced by the state machine).
   WAITER: [
+    'customer:read',
     'order:create',
     'order:read',
     'order:submit',

@@ -5,6 +5,7 @@ import {
   branchProductOverrides,
   branches,
   categories,
+  customers,
   diningTables,
   inventoryItems,
   inventoryLedger,
@@ -185,6 +186,7 @@ export async function resetDemoData(db: Database): Promise<void> {
     await tx.delete(inventoryLedger).where(sql`${inventoryLedger.tenantId} = ${tenant}`);
     await tx.delete(orderItems).where(sql`${orderItems.tenantId} = ${tenant}`);
     await tx.delete(orders).where(sql`${orders.tenantId} = ${tenant}`);
+    await tx.delete(customers).where(sql`${customers.tenantId} = ${tenant}`);
     await tx.delete(discountCodeRedemptions).where(sql`${discountCodeRedemptions.tenantId} = ${tenant}`);
     await tx.delete(discountCodes).where(sql`${discountCodes.tenantId} = ${tenant}`);
     await tx.delete(shifts).where(sql`${shifts.tenantId} = ${tenant}`);
@@ -360,6 +362,30 @@ export async function seedDemoData(db: Database): Promise<SeedSummary> {
     { userId: SEED.users.waiterMaadi, branchId: SEED.branchMaadi, tenantId: SEED.org },
     { userId: SEED.users.waiterTwoMaadi, branchId: SEED.branchMaadi, tenantId: SEED.org },
     { userId: SEED.users.baristaMaadi, branchId: SEED.branchMaadi, tenantId: SEED.org },
+  ]);
+
+  await db.insert(customers).values([
+    {
+      tenantId: SEED.org,
+      phone: '+201001234567',
+      name: 'Mona Adel',
+      barcode: 'CDEMOMONA01',
+      createdByUserId: SEED.users.cashierMaadi,
+    },
+    {
+      tenantId: SEED.org,
+      phone: '+201112223344',
+      name: 'Karim Fathy',
+      barcode: 'CDEMOKARIM1',
+      createdByUserId: SEED.users.cashierMaadi,
+    },
+    {
+      tenantId: SEED.org,
+      phone: '+201285556677',
+      name: 'Salma Nabil',
+      barcode: 'CDEMOSALMA1',
+      createdByUserId: SEED.users.cashierZayed,
+    },
   ]);
 
   await db.insert(diningTables).values([

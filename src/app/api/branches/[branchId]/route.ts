@@ -19,6 +19,7 @@ const patchSchema = z
     receiptHeader: z.string().max(120).nullable().optional(),
     receiptFooter: z.string().max(200).nullable().optional(),
     isActive: z.boolean().optional(),
+    serviceMode: z.enum(['WAITER_SERVICE', 'SELF_SERVICE']).optional(),
   })
   .strict();
 

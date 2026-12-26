@@ -287,6 +287,21 @@ paid service, a persistent worker or extra infrastructure.
   one code for its own context (the change-password screen reads `INVALID_CREDENTIALS` as
   "the current password is not correct"). `tests/unit/error-message.test.ts` fails the build
   if a new code has no sentence in either language.
+- **Customers are accounts, not free text.** `customers` holds one row per
+  normalized Egyptian mobile number (+20 1XXXXXXXXX, whichever way it was typed),
+  with a random barcode that does not contain the number. Customers live outside
+  `users`/`roles` on purpose: a customer must never be able to hold a staff
+  session, so they get their own table and their own session table. A cashier
+  order (source `POS`) is refused with `CUSTOMER_REQUIRED` unless it names a
+  customer; waiter, table-QR and kiosk orders are unchanged. The cashier's new
+  order screen (`/cashier/new`) searches by number, name or barcode and can open
+  an account without leaving the order. The order keeps the customer's name and
+  number as they were at the moment of sale, so a receipt never changes because
+  somebody later fixes a spelling.
+- **Service mode is per branch.** `branches.service_mode` is `WAITER_SERVICE` or
+  `SELF_SERVICE`, defaulting to waiter so existing branches behave exactly as
+  before. A self-service branch's floor screen says orders are taken at the
+  cashier instead of showing tables; the mode is set on `/admin/branches`.
 - **Error rate comes from real requests.** The API wrapper records every 5xx into
   `error_events` (path, status, code) and the check counts them; recording a failure can never
   be the reason a request fails.

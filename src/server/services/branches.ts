@@ -18,6 +18,7 @@ export interface BranchView {
   readonly taxRateBp: number;
   readonly receiptHeader: string | null;
   readonly receiptFooter: string | null;
+  readonly serviceMode: 'WAITER_SERVICE' | 'SELF_SERVICE';
 }
 
 export async function listBranchesForActor(db: Db, actor: SessionActor): Promise<BranchView[]> {
@@ -55,6 +56,7 @@ function toView(row: typeof branches.$inferSelect): BranchView {
     currency: row.currency,
     timezone: row.timezone,
     serviceChargeBp: row.serviceChargeBp,
+    serviceMode: row.serviceMode,
     taxRateBp: row.taxRateBp,
     receiptHeader: row.receiptHeader,
     receiptFooter: row.receiptFooter,
@@ -210,6 +212,7 @@ export interface UpdateBranchInput {
   readonly receiptHeader?: string | null;
   readonly receiptFooter?: string | null;
   readonly isActive?: boolean;
+  readonly serviceMode?: 'WAITER_SERVICE' | 'SELF_SERVICE';
 }
 
 export async function updateBranchSettings(db: Database, input: UpdateBranchInput): Promise<BranchView> {
@@ -240,6 +243,7 @@ export async function updateBranchSettings(db: Database, input: UpdateBranchInpu
     if (changes.receiptHeader !== undefined) patch.receiptHeader = changes.receiptHeader;
     if (changes.receiptFooter !== undefined) patch.receiptFooter = changes.receiptFooter;
     if (changes.isActive !== undefined) patch.isActive = changes.isActive;
+    if (changes.serviceMode !== undefined) patch.serviceMode = changes.serviceMode;
 
     const updated = await tx
       .update(branches)

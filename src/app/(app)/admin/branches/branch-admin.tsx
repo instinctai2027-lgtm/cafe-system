@@ -14,6 +14,7 @@ type Branch = {
   timezone: string;
   serviceChargeBp: number;
   taxRateBp: number;
+  serviceMode: 'WAITER_SERVICE' | 'SELF_SERVICE';
   address: string | null;
   phone: string | null;
   receiptHeader: string | null;
@@ -121,6 +122,7 @@ export function BranchSettings({ locale, branch }: { locale: Locale; branch: Bra
     timezone: branch.timezone,
     taxPercent: percent(branch.taxRateBp),
     servicePercent: percent(branch.serviceChargeBp),
+    serviceMode: branch.serviceMode,
     address: branch.address ?? '',
     phone: branch.phone ?? '',
     receiptHeader: branch.receiptHeader ?? '',
@@ -139,6 +141,7 @@ export function BranchSettings({ locale, branch }: { locale: Locale; branch: Bra
             timezone: form.timezone,
             taxRateBp: Math.round(Number(form.taxPercent) * 100),
             serviceChargeBp: Math.round(Number(form.servicePercent) * 100),
+            serviceMode: form.serviceMode,
             address: form.address || null,
             phone: form.phone || null,
             receiptHeader: form.receiptHeader || null,
@@ -156,6 +159,19 @@ export function BranchSettings({ locale, branch }: { locale: Locale; branch: Bra
           onChange={(event) => setForm({ ...form, name: event.target.value })}
           className="w-40 rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
         />
+      </label>
+      <label className="flex flex-col gap-1 text-xs">
+        <span className="text-neutral-500">{t('branches.serviceMode')}</span>
+        <select
+          value={form.serviceMode}
+          onChange={(event) =>
+            setForm({ ...form, serviceMode: event.target.value as 'WAITER_SERVICE' | 'SELF_SERVICE' })
+          }
+          className="rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+        >
+          <option value="WAITER_SERVICE">{t('branches.modeWaiter')}</option>
+          <option value="SELF_SERVICE">{t('branches.modeSelf')}</option>
+        </select>
       </label>
       <label className="flex flex-col gap-1 text-xs">
         <span className="text-neutral-500">{t('branches.tax')}</span>

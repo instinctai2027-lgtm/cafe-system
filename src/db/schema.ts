@@ -125,6 +125,16 @@ export const ledgerReasonEnum = pgEnum('ledger_reason', [
 
 export const unitOfMeasureEnum = pgEnum('unit_of_measure', ['GRAM', 'MILLILITRE', 'PIECE']);
 
+/**
+ * How a branch serves its customers. Self-service means the customer collects
+ * from the counter and the waiter screens do not apply; waiter service means the
+ * floor and the composer are the workflow. The branch owns the choice, because a
+ * cafe can run one branch each way.
+ */
+export const serviceModeEnum = pgEnum('service_mode', ['WAITER_SERVICE', 'SELF_SERVICE']);
+
+export const customerStatusEnum = pgEnum('customer_status', ['ACTIVE', 'SUSPENDED']);
+
 export const outboxStatusEnum = pgEnum('outbox_status', [
   'PENDING',
   'PROCESSING',
@@ -189,6 +199,11 @@ export const branches = pgTable(
     /** Token embedded in a shared self-service kiosk link for this branch. */
     kioskToken: text('kiosk_token'),
     isActive: boolean('is_active').notNull().default(true),
+    /**
+     * Existing branches keep the waiter workflow they already run, so the default
+     * is the mode the app was built around, not the new one.
+     */
+    serviceMode: serviceModeEnum('service_mode').notNull().default('WAITER_SERVICE'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -670,6 +685,77 @@ export const recipes = pgTable(
 );
 
 /* -------------------------------------------------------------------------- */
+/* Customers                                                                  */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * A customer is not a staff account.
+ *
+ * Customers get their own table and their own session cookie because a customer
+ * holding a row in `users` would be a customer holding a tenant role, and the
+ * staff APIs trust a session that has one. The phone number is stored normalized
+ * (one canonical Egyptian form), which is what makes "no duplicate account for
+ * the same number" enforceable by a unique index rather than by a lookup race.
+ */
+export const customers = pgTable(
+  'customers',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    /** Normalized to +20XXXXXXXXXX; unique per organisation. */
+    phone: varchar('phone', { length: 20 }).notNull(),
+    name: text('name').notNull(),
+    /**
+     * What the customer's barcode carries. Random, not derived from the phone, so
+     * a barcode photographed at the counter does not leak a phone number.
+     */
+    barcode: varchar('barcode', { length: 32 }).notNull(),
+    status: customerStatusEnum('status').notNull().default('ACTIVE'),
+    /** Which staff account created it: the cashier at the counter, usually. */
+    createdByUserId: uuid('created_by_user_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('customers_tenant_phone_uq').on(t.tenantId, t.phone),
+    uniqueIndex('customers_barcode_uq').on(t.barcode),
+    unique('customers_tenant_id_id_uq').on(t.tenantId, t.id),
+    index('customers_tenant_name_idx').on(t.tenantId, t.name),
+  ],
+);
+
+/**
+ * A customer's own session, kept apart from staff sessions on purpose: the two
+ * audiences share no table, so no cookie can be replayed from one side to the
+ * other.
+ */
+export const customerSessions = pgTable(
+  'customer_sessions',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    customerId: uuid('customer_id').notNull(),
+    tokenHash: varchar('token_hash', { length: 64 }).notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('customer_sessions_token_uq').on(t.tokenHash),
+    index('customer_sessions_customer_idx').on(t.customerId),
+    foreignKey({
+      name: 'customer_sessions_customer_fk',
+      columns: [t.tenantId, t.customerId],
+      foreignColumns: [customers.tenantId, customers.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+/* -------------------------------------------------------------------------- */
 /* Orders                                                                     */
 /* -------------------------------------------------------------------------- */
 
@@ -684,6 +770,12 @@ export const orders = pgTable(
     /** Human-facing sequence within the branch (1, 2, 3 ... per branch). */
     orderNumber: integer('order_number').notNull(),
     tableId: uuid('table_id'),
+    /**
+     * The customer this order belongs to. Required for a cashier order, because a
+     * POS order with no customer cannot be counted, refunded or credited later.
+     * Nullable because a table or kiosk order can arrive before anybody links it.
+     */
+    customerId: uuid('customer_id'),
     status: orderStatusEnum('status').notNull().default('DRAFT'),
     source: orderSourceEnum('source').notNull(),
     serviceType: serviceTypeEnum('service_type').notNull(),
@@ -721,8 +813,14 @@ export const orders = pgTable(
       columns: [t.tenantId, t.tableId],
       foreignColumns: [diningTables.tenantId, diningTables.id],
     }).onDelete('set null'),
+    foreignKey({
+      name: 'orders_customer_fk',
+      columns: [t.tenantId, t.customerId],
+      foreignColumns: [customers.tenantId, customers.id],
+    }).onDelete('restrict'),
     index('orders_branch_status_created_idx').on(t.tenantId, t.branchId, t.status, t.createdAt),
     index('orders_branch_updated_idx').on(t.tenantId, t.branchId, t.updatedAt),
+    index('orders_customer_idx').on(t.tenantId, t.customerId),
     check('orders_totals_non_negative', sql`${t.subtotalMinor} >= 0 AND ${t.discountMinor} >= 0 AND ${t.taxMinor} >= 0 AND ${t.serviceChargeMinor} >= 0 AND ${t.totalMinor} >= 0`),
     check(
       'orders_total_consistent',

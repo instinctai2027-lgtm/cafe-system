@@ -1,7 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { Database, Db } from '@/db';
 import { withTransaction } from '@/db';
-import { orders, payments, shifts } from '@/db/schema';
+import { orders, payments, shifts, walletTransactions, wallets } from '@/db/schema';
 import type { Payment } from '@/db/schema';
 import { newId } from '@/lib/ids';
 import { assertBranchAccess, assertCan, resolveTenantScope } from '@/server/auth/actor';
@@ -106,6 +106,48 @@ export async function recordPayment(
         )
         .limit(1);
       shiftId = openShift[0]?.id ?? null;
+    }
+
+    // Paying from the cafe wallet is a real debit against the customer's balance,
+    // not a promise to settle later: the money leaves the wallet in the same
+    // transaction that records the payment, and a balance that cannot cover the
+    // order stops it here with the numbers the cashier needs to explain it.
+    if (params.input.method === 'WALLET') {
+      if (!order.customerId) throw errors.validation('A wallet payment needs a customer on the order.');
+      const walletRows = await tx
+        .select({ id: wallets.id, balanceMinor: wallets.balanceMinor })
+        .from(wallets)
+        .where(and(eq(wallets.tenantId, tenantId), eq(wallets.customerId, order.customerId)))
+        .for('update')
+        .limit(1);
+      const wallet = walletRows[0];
+      const balance = wallet?.balanceMinor ?? 0;
+      if (!wallet || balance < params.input.amountMinor) {
+        throw errors.paymentExceedsBalance('The wallet balance is not enough for this order.', [
+          {
+            field: 'amountMinor',
+            message: 'Wallet balance is too low',
+            requiredMinor: params.input.amountMinor,
+            availableMinor: balance,
+          },
+        ]);
+      }
+      const next = balance - params.input.amountMinor;
+      await tx
+        .update(wallets)
+        .set({ balanceMinor: next, updatedAt: new Date() })
+        .where(eq(wallets.id, wallet.id));
+      await tx.insert(walletTransactions).values({
+        tenantId,
+        walletId: wallet.id,
+        customerId: order.customerId,
+        kind: 'ORDER_PAYMENT',
+        amountMinor: -params.input.amountMinor,
+        balanceAfterMinor: next,
+        orderId: order.id,
+        note: `Order #${order.orderNumber}`,
+        createdByUserId: params.actor.userId,
+      });
     }
 
     const now = new Date();

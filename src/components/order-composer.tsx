@@ -139,6 +139,9 @@ interface ComposerProps {
   onDraftChange?: (draft: {
     lineCount: number;
     totalMinor: number;
+    subtotalMinor: number;
+    serviceChargeMinor: number;
+    taxMinor: number;
     items: { name: string; quantity: number; unitMinor: number; lineTotalMinor: number }[];
   }) => void;
 }
@@ -195,6 +198,9 @@ export function OrderComposer({
     onDraftChange?.({
       lineCount: cart.length,
       totalMinor,
+      subtotalMinor,
+      serviceChargeMinor,
+      taxMinor,
       items: cart.map((line) => ({
         name: line.product.name,
         quantity: line.quantity,

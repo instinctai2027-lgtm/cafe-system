@@ -19,7 +19,13 @@ import { addPoints, redeemPoints } from './customer-ledger';
  */
 export async function redeemOrderPoints(
   db: Database,
-  params: { actor: SessionActor; orderId: string; meta?: { ip?: string | null; userAgent?: string | null } },
+  params: {
+    actor: SessionActor;
+    orderId: string;
+    /** How many points the cashier asked to spend; the server still applies the caps. */
+    points?: number;
+    meta?: { ip?: string | null; userAgent?: string | null };
+  },
 ): Promise<{ appliedMinor: number; points: number; dueMinor: number }> {
   const rows = await db
     .select({
@@ -78,8 +84,19 @@ export async function redeemOrderPoints(
   const capByRule = applyBasisPoints(order.totalMinor, branch.maxRedeemBp);
   const maxValue = Math.min(capByRule, dueMinor);
   const affordable = Math.floor(maxValue / branch.pointValueMinor);
-  const points = Math.min(balance, affordable);
-  if (points <= 0) throw errors.validation('The points this customer has cannot cover any part of this order.');
+  const requested = params.points === undefined ? affordable : Math.min(params.points, affordable);
+  const points = Math.min(balance, requested);
+  if (points <= 0) {
+    throw errors.validation('The points this customer has cannot cover any part of this order.', [
+      {
+        field: 'points',
+        message: 'Not enough points for this order',
+        requestedPoints: params.points ?? null,
+        availablePoints: balance,
+        maxPointsForOrder: affordable,
+      },
+    ]);
+  }
 
   const appliedMinor = points * branch.pointValueMinor;
 

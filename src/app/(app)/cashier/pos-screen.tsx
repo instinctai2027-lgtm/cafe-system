@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
@@ -70,11 +70,20 @@ export function PosScreen({
   const [method, setMethod] = useState<Method | null>(null);
   const [code, setCode] = useState('');
   const [usePoints, setUsePoints] = useState(false);
+  // Wallet and InstaPay are the two methods where the customer sends the money
+  // themselves, so the till shows them where to send it and waits for a tap that
+  // says the money arrived.
+  const [detailsShown, setDetailsShown] = useState(false);
+  const [account, setAccount] = useState<{ walletBalanceMinor: number; points: number } | null>(null);
+  const [pointsInput, setPointsInput] = useState('');
   const [draft, setDraft] = useState<{
     lineCount: number;
     totalMinor: number;
+    subtotalMinor: number;
+    serviceChargeMinor: number;
+    taxMinor: number;
     items: { name: string; quantity: number; unitMinor: number; lineTotalMinor: number }[];
-  }>({ lineCount: 0, totalMinor: 0, items: [] });
+  }>({ lineCount: 0, totalMinor: 0, subtotalMinor: 0, serviceChargeMinor: 0, taxMinor: 0, items: [] });
   const [notice, setNotice] = useState<{ tone: 'ok' | 'warn' | 'error'; text: string } | null>(null);
   // Bumped after a paid order so the customer field remounts empty and the next
   // person's number can be typed straight away.
@@ -82,21 +91,34 @@ export function PosScreen({
 
   // Whatever is in the cart goes to the customer's screen straight away, so the
   // person at the counter watches their order being rung up.
+  const needsDetails = method === 'EWALLET' || method === 'INSTAPAY';
+  const lastPublished = useRef<string>('');
   useEffect(() => {
-    const timer = setTimeout(() => {
-      void apiFetch('/api/display/draft', {
-        method: 'POST',
-        body: JSON.stringify({
-          branchId,
-          draft:
-            draft.lineCount === 0
-              ? null
-              : { items: draft.items, subtotalMinor: draft.totalMinor },
-        }),
-      }).catch(() => {});
-    }, 80);
-    return () => clearTimeout(timer);
-  }, [branchId, draft]);
+    const payload = {
+      branchId,
+      paymentMode: needsDetails && detailsShown ? method : null,
+      draft:
+        draft.lineCount === 0
+          ? null
+          : {
+              items: draft.items,
+              subtotalMinor: draft.subtotalMinor,
+              serviceChargeMinor: draft.serviceChargeMinor,
+              taxMinor: draft.taxMinor,
+              discountMinor: 0,
+              totalMinor: draft.totalMinor,
+            },
+    };
+    const key = JSON.stringify(payload);
+    // One publish per actual change: adding an item must reach the customer screen
+    // at once, and an unchanged cart must not keep re-writing the row.
+    if (key === lastPublished.current) return;
+    lastPublished.current = key;
+    void apiFetch('/api/display/draft', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }).catch(() => {});
+  }, [branchId, draft, method, needsDetails, detailsShown]);
 
   // A finished sale leaves the till clean: no customer, no method, no code.
   useEffect(() => {
@@ -107,6 +129,26 @@ export function PosScreen({
       setUsePoints(false);
     }
   }, [draft.lineCount, notice]);
+
+  // The customer's balance and points, read as soon as they are linked: the till
+  // can then say "not enough" before it takes any money.
+  useEffect(() => {
+    if (!customer) {
+      setAccount(null);
+      return;
+    }
+    let cancelled = false;
+    void apiFetch<{ walletBalanceMinor: number; points: number }>(`/api/customers/${customer.id}`)
+      .then((data) => {
+        if (!cancelled) setAccount({ walletBalanceMinor: data.walletBalanceMinor, points: data.points });
+      })
+      .catch(() => {
+        if (!cancelled) setAccount(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [customer]);
 
   function resetPanel() {
     setCustomer(null);
@@ -123,6 +165,10 @@ export function PosScreen({
     if (!method) {
       setNotice({ tone: 'error', text: t('cashier.choosePayment') });
       throw new Error(t('cashier.choosePayment'));
+    }
+    if ((method === 'EWALLET' || method === 'INSTAPAY') && !detailsShown) {
+      setNotice({ tone: 'error', text: t('cashier.showDetailsFirst') });
+      throw new Error(t('cashier.showDetailsFirst'));
     }
 
     setNotice(null);
@@ -154,7 +200,12 @@ export function PosScreen({
     if (usePoints) {
       const redeemed = await apiFetch<{ appliedMinor: number; dueMinor: number }>(
         `/api/orders/${created.order.id}/points`,
-        { method: 'POST', body: JSON.stringify({}) },
+        {
+          method: 'POST',
+          body: JSON.stringify(
+            pointsInput.trim() ? { points: Math.max(1, Math.round(Number(pointsInput))) } : {},
+          ),
+        },
       );
       dueMinor = redeemed.dueMinor;
     }
@@ -180,6 +231,7 @@ export function PosScreen({
     window.open(`/print/receipt/${created.order.id}`, '_blank', 'width=420,height=640');
     setNotice({ tone: 'ok', text: t('cashier.orderPaid', { number: created.order.orderNumber }) });
     resetPanel();
+    setDetailsShown(false);
     setResetKey((current) => current + 1);
     router.refresh();
     return { status: 'sent' as const, message: t('cashier.orderPaid', { number: created.order.orderNumber }) };
@@ -260,7 +312,7 @@ export function PosScreen({
           serviceTypes={['TAKEAWAY']}
           showImages={false}
           showAllTab
-          submitLabel={t('cashier.sendOrder')}
+          submitLabel={needsDetails ? t('cashier.markPaid') : t('cashier.sendOrder')}
           onSubmit={submit}
           onDraftChange={setDraft}
           panelTop={
@@ -276,7 +328,10 @@ export function PosScreen({
                     <button
                       key={entry}
                       type="button"
-                      onClick={() => setMethod(entry)}
+                      onClick={() => {
+                        setMethod(entry);
+                        setDetailsShown(false);
+                      }}
                       className={`rounded-lg border px-3 py-2.5 text-sm font-medium ${
                         method === entry
                           ? 'border-neutral-900 bg-neutral-900 text-white'
@@ -300,16 +355,57 @@ export function PosScreen({
                 />
               </label>
 
+              {needsDetails ? (
+                <button
+                  type="button"
+                  onClick={() => setDetailsShown(true)}
+                  className={`rounded-lg px-3 py-2.5 text-sm font-medium ${
+                    detailsShown ? 'bg-emerald-600 text-white' : 'bg-neutral-900 text-white'
+                  }`}
+                >
+                  {detailsShown ? t('cashier.detailsOnScreen') : t('cashier.showPaymentDetails')}
+                </button>
+              ) : null}
+
               {pointValueMinor > 0 && maxRedeemBp > 0 ? (
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4"
-                    checked={usePoints}
-                    onChange={(event) => setUsePoints(event.target.checked)}
-                  />
-                  <span>{t('cashier.usePoints')}</span>
-                </label>
+                <div className="flex flex-col gap-1">
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4"
+                      checked={usePoints}
+                      onChange={(event) => setUsePoints(event.target.checked)}
+                    />
+                    <span>{t('cashier.usePoints')}</span>
+                  </label>
+                  {usePoints ? (
+                    <div className="flex items-end gap-2">
+                      <input
+                        className="w-24 rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                        inputMode="numeric"
+                        value={pointsInput}
+                        onChange={(event) => setPointsInput(event.target.value.replace(/\D/g, '').slice(0, 7))}
+                        placeholder={t('cashier.pointsCount')}
+                      />
+                      <span className="text-xs text-neutral-500">
+                        {t('cashier.pointsAvailable', { count: account?.points ?? 0 })}
+                      </span>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {method === 'WALLET' ? (
+                <p className="text-xs text-neutral-600">
+                  {t('cashier.walletBalance', { amount: formatMoney(account?.walletBalanceMinor ?? 0, currency) })}
+                  {(account?.walletBalanceMinor ?? 0) < draft.totalMinor ? (
+                    <span className="ms-1 text-red-600">
+                      {t('cashier.walletShort', {
+                        needed: formatMoney(draft.totalMinor - (account?.walletBalanceMinor ?? 0), currency),
+                      })}
+                    </span>
+                  ) : null}
+                </p>
               ) : null}
 
               <p className="text-xs text-neutral-500">

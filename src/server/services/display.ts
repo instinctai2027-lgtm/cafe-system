@@ -68,6 +68,10 @@ export async function publishDisplayOrder(
 export interface DisplayDraft {
   readonly items: { name: string; quantity: number; unitMinor: number; lineTotalMinor: number }[];
   readonly subtotalMinor: number;
+  readonly serviceChargeMinor?: number;
+  readonly taxMinor?: number;
+  readonly discountMinor?: number;
+  readonly totalMinor?: number;
 }
 
 /**
@@ -78,7 +82,12 @@ export interface DisplayDraft {
  */
 export async function publishDisplayDraft(
   db: Db,
-  params: { actor: SessionActor; branchId: string; draft: DisplayDraft | null },
+  params: {
+    actor: SessionActor;
+    branchId: string;
+    draft: DisplayDraft | null;
+    paymentMode?: DisplayPaymentMode | null;
+  },
 ): Promise<void> {
   requirePermission(params.actor, 'order:read', params.branchId);
   const tenantId = params.actor.tenantId ?? '';
@@ -88,6 +97,10 @@ export async function publishDisplayDraft(
     ? {
         items: params.draft.items.slice(0, 60),
         subtotalMinor: params.draft.subtotalMinor,
+        serviceChargeMinor: params.draft.serviceChargeMinor ?? 0,
+        taxMinor: params.draft.taxMinor ?? 0,
+        discountMinor: params.draft.discountMinor ?? 0,
+        totalMinor: params.draft.totalMinor ?? params.draft.subtotalMinor,
       }
     : null;
 
@@ -99,11 +112,18 @@ export async function publishDisplayDraft(
       userId: params.actor.userId,
       orderId: null,
       draft,
+      paymentMode: params.paymentMode ?? null,
       updatedByUserId: params.actor.userId,
     })
     .onConflictDoUpdate({
       target: displayState.userId,
-      set: { draft, orderId: null, paymentMode: null, updatedByUserId: params.actor.userId, updatedAt: new Date() },
+      set: {
+        draft,
+        orderId: null,
+        paymentMode: params.paymentMode ?? null,
+        updatedByUserId: params.actor.userId,
+        updatedAt: new Date(),
+      },
     });
 }
 
@@ -153,7 +173,13 @@ export interface DisplayView {
 async function loadIdentity(
   db: Db,
   params: { tenantId: string; branchId: string; userId: string },
-): Promise<{ cafeName: string; branchName: string; cashierName: string | null }> {
+): Promise<{
+  cafeName: string;
+  branchName: string;
+  cashierName: string | null;
+  walletNumber: string | null;
+  instapayHandle: string | null;
+}> {
   const rows = await db
     .select({ cafeName: organizations.name, branchName: branches.name })
     .from(branches)
@@ -161,7 +187,7 @@ async function loadIdentity(
     .where(and(eq(branches.id, params.branchId), eq(branches.tenantId, params.tenantId)))
     .limit(1);
   const cashier = await db
-    .select({ fullName: users.fullName })
+    .select({ fullName: users.fullName, walletNumber: users.walletNumber, instapayHandle: users.instapayHandle })
     .from(users)
     .where(eq(users.id, params.userId))
     .limit(1);
@@ -169,6 +195,8 @@ async function loadIdentity(
     cafeName: rows[0]?.cafeName ?? rows[0]?.branchName ?? '',
     branchName: rows[0]?.branchName ?? '',
     cashierName: cashier[0]?.fullName ?? null,
+    walletNumber: cashier[0]?.walletNumber ?? null,
+    instapayHandle: cashier[0]?.instapayHandle ?? null,
   };
 }
 
@@ -219,13 +247,19 @@ export async function getDisplayView(
   const identity = await loadIdentity(db, params);
   const pointer = state[0];
   if (!pointer?.orderId) {
+    const draft = (pointer?.draft as DisplayDraft | null) ?? null;
+    const mode = pointer?.paymentMode;
+    const payment: DisplayView['payment'] =
+      draft && (mode === 'EWALLET' || mode === 'INSTAPAY')
+        ? { mode, walletNumber: identity.walletNumber, instapayHandle: identity.instapayHandle }
+        : null;
     return {
       ...identity,
       publishedAt: pointer?.updatedAt ? pointer.updatedAt.toISOString() : null,
       order: null,
       hideAfter: null,
-      payment: null,
-      draft: (pointer?.draft as DisplayDraft | null) ?? null,
+      payment,
+      draft,
     };
   }
 

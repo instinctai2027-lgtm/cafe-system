@@ -28,6 +28,10 @@ interface DisplayView {
   draft?: {
     items: { name: string; quantity: number; unitMinor: number; lineTotalMinor: number }[];
     subtotalMinor: number;
+    serviceChargeMinor?: number;
+    taxMinor?: number;
+    discountMinor?: number;
+    totalMinor?: number;
   } | null;
   payment?: {
     mode: 'EWALLET' | 'INSTAPAY';
@@ -108,6 +112,36 @@ export function DisplayScreen({
   if (!view.order) {
     // The till is ringing items up: show them as they land, so the customer sees
     // the order being built instead of a blank welcome screen.
+    if (view.draft && view.draft.items.length > 0 && view.payment) {
+      const draftPayment = view.payment;
+      const target = draftPayment.mode === 'INSTAPAY' ? draftPayment.instapayHandle : draftPayment.walletNumber;
+      return (
+        <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-neutral-950 p-10 text-center text-white">
+          <p className="text-2xl text-neutral-400">
+            {draftPayment.mode === 'INSTAPAY' ? t('display.instapay') : t('display.ewallet')}
+          </p>
+          <p className="text-lg text-neutral-400">{t('display.amountToSend')}</p>
+          <p className="text-6xl font-bold">
+            {formatMoney(view.draft.totalMinor ?? view.draft.subtotalMinor, 'EGP')}
+          </p>
+          {target ? (
+            <div className="mt-4">
+              <p className="text-lg text-neutral-400">{t('display.sendTo')}</p>
+              <p className="text-5xl font-semibold tracking-wide" dir="ltr">
+                {target}
+              </p>
+              <p className="text-base text-neutral-500">{view.cashierName || cashierName || ''}</p>
+            </div>
+          ) : (
+            <p className="text-2xl text-amber-300">{t('display.contactCashier')}</p>
+          )}
+          <p className="mt-8 text-sm text-neutral-600">
+            {view.branchName || branchName} · {view.cashierName || cashierName || ''}
+          </p>
+        </main>
+      );
+    }
+
     if (view.draft && view.draft.items.length > 0) {
       return (
         <main className="flex min-h-dvh flex-col gap-6 bg-neutral-950 p-10 text-white">
@@ -125,6 +159,24 @@ export function DisplayScreen({
               </li>
             ))}
           </ul>
+          <section className="flex flex-col gap-1 border-t border-neutral-800 pt-4 text-xl">
+            <Row label={t('display.subtotal')} value={formatMoney(view.draft.subtotalMinor, 'EGP')} />
+            {(view.draft.serviceChargeMinor ?? 0) > 0 ? (
+              <Row label={t('display.service')} value={formatMoney(view.draft.serviceChargeMinor!, 'EGP')} />
+            ) : null}
+            {(view.draft.taxMinor ?? 0) > 0 ? (
+              <Row label={t('display.tax')} value={formatMoney(view.draft.taxMinor!, 'EGP')} />
+            ) : null}
+            {(view.draft.discountMinor ?? 0) > 0 ? (
+              <Row label={t('display.discount')} value={`− ${formatMoney(view.draft.discountMinor!, 'EGP')}`} />
+            ) : null}
+            <div className="mt-2 flex items-baseline justify-between border-t border-neutral-800 pt-3">
+              <span className="text-2xl text-neutral-300">{t('display.total')}</span>
+              <span className="text-4xl font-bold">
+                {formatMoney(view.draft.totalMinor ?? view.draft.subtotalMinor, 'EGP')}
+              </span>
+            </div>
+          </section>
           <footer className="flex flex-col items-center gap-1 text-sm text-neutral-600">
             <p className="text-xs text-neutral-600">
               {view.branchName || branchName} · {view.cashierName || cashierName || ''}

@@ -95,26 +95,30 @@ export const ROLE_PERMISSIONS: Readonly<Record<RoleCode, readonly Permission[]>>
     'customer:create',
     'customer:link',
     ],
+  /**
+   * The till, and nothing else: take the order, take the money, close the shift.
+   * A cashier does not read the reports, does not see the floor, and does not
+   * touch stock - those are other people's jobs, and the menu keeps them apart.
+   */
   CASHIER: [
     'customer:read',
     'order:create',
     'order:read',
     'order:submit',
-    'order:serve',
     'order:pay',
     'order:discount',
     'order:refund',
     'order:cancel',
     'menu:read',
-    'inventory:read',
     'shift:open',
     'shift:close',
-    'report:read',
     'customer:create',
     'customer:link',
     ],
   // Waiters may cancel a draft or an order they just sent, but any cancellation
   // after submission needs a manager PIN (enforced by the state machine).
+  // The floor: take orders at the table and serve them. A waiter does not open
+  // the kitchen board or the till.
   WAITER: [
     'customer:read',
     'order:create',
@@ -123,7 +127,6 @@ export const ROLE_PERMISSIONS: Readonly<Record<RoleCode, readonly Permission[]>>
     'order:serve',
     'order:cancel',
     'menu:read',
-    'kitchen:read',
   ],
   BARISTA: ['order:read', 'kitchen:read', 'kitchen:update', 'menu:read', 'inventory:read'],
 };

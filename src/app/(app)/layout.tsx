@@ -16,7 +16,7 @@ import { countOpenCalls } from '@/server/services/manager-calls';
 export const dynamic = 'force-dynamic';
 
 const NAV = [
-  { href: '/waiter', key: 'nav.floor' as const, permission: 'order:create' as const },
+  { href: '/waiter', key: 'nav.floor' as const, permission: 'order:serve' as const },
   { href: '/kitchen', key: 'nav.kitchen' as const, permission: 'kitchen:read' as const },
   { href: '/cashier', key: 'nav.cashier' as const, permission: 'order:pay' as const },
   { href: '/admin', key: 'nav.admin' as const, permission: 'menu:manage' as const },

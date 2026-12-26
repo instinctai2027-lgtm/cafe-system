@@ -21,7 +21,7 @@ export default async function WaiterFloorPage({
 }: {
   searchParams: Promise<{ branch?: string }>;
 }) {
-  const actor = await requirePagePermission('order:create');
+  const actor = await requirePagePermission('order:serve');
   const locale = await getLocale();
   const t = (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
     translate(locale, key, params);

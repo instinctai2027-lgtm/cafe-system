@@ -15,7 +15,7 @@ export default async function WaiterTablePage({
   params: Promise<{ tableId: string }>;
   searchParams: Promise<{ branch?: string }>;
 }) {
-  const actor = await requirePagePermission('order:create');
+  const actor = await requirePagePermission('order:serve');
   const db = getDb();
   const branches = await listBranchesForActor(db, actor);
   const requested = (await searchParams).branch;

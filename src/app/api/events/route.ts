@@ -46,6 +46,7 @@ export async function GET(request: Request): Promise<Response> {
     if (!hasPermission(actor, 'order:read', branchId)) throw errors.forbidden('You cannot watch this branch.');
   }
 
+  const staffStream = !displayToken && !kioskToken;
   const encoder = new TextEncoder();
   const started = Date.now();
 
@@ -80,7 +81,20 @@ export async function GET(request: Request): Promise<Response> {
         const draftSize = Array.isArray((display?.draft as { items?: unknown[] } | null)?.items)
           ? ((display?.draft as { items: unknown[] }).items.length)
           : 0;
-        return `${rows[0]?.count ?? 0}:${rows[0]?.newest ?? ''}:${display?.orderId ?? ''}:${display?.updatedAt?.toISOString() ?? ''}:${draftSize}`;
+        // An open manager call is a person standing at the counter waiting, so it
+        // belongs in the same signal: the manager's header reacts to the stream
+        // instead of waiting for its safety-net poll.
+        // Only a staff stream carries this; a customer display has no business
+        // being woken because a cashier called the manager.
+        const openCalls = staffStream
+          ? ((
+              await db
+                .select({ count: sql<number>`count(*)::int` })
+                .from(managerCalls)
+                .where(and(eq(managerCalls.branchId, branchId), eq(managerCalls.status, 'OPEN')))
+            )[0]?.count ?? 0)
+          : 0;
+        return `${rows[0]?.count ?? 0}:${rows[0]?.newest ?? ''}:${display?.orderId ?? ''}:${display?.updatedAt?.toISOString() ?? ''}:${draftSize}:${openCalls}`;
       };
 
       try {

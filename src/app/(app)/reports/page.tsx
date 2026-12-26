@@ -63,8 +63,8 @@ export default async function ReportsPage({
 
       <section className="grid gap-3 sm:grid-cols-3">
         <Stat label={t('reports.orders')} value={String(report.totals.orders)} />
-        <Stat label={t('reports.gross')} value={formatMoney(report.totals.grossMinor, branch.currency)} />
-        <Stat label={t('reports.average')} value={formatMoney(report.totals.averageOrderMinor, branch.currency)} />
+        <Stat label={t('reports.gross')} value=<bdi>{formatMoney(report.totals.grossMinor, branch.currency)}</bdi> />
+        <Stat label={t('reports.average')} value=<bdi>{formatMoney(report.totals.averageOrderMinor, branch.currency)}</bdi> />
       </section>
 
       <section className="rounded-xl border border-neutral-200 bg-white">
@@ -88,7 +88,7 @@ export default async function ReportsPage({
                 <tr key={row.day} className="border-t border-neutral-100">
                   <td className="px-3 py-1.5"><bdi>{row.day}</bdi></td>
                   <td className="px-3 py-1.5 text-end">{row.orders}</td>
-                  <td className="px-3 py-1.5 text-end">{formatMoney(row.grossMinor, branch.currency)}</td>
+                  <td className="px-3 py-1.5 text-end"><bdi>{formatMoney(row.grossMinor, branch.currency)}</bdi></td>
                 </tr>
               ))}
             </tbody>
@@ -110,7 +110,7 @@ export default async function ReportsPage({
               <li key={row.productId} className="flex items-center justify-between gap-3 px-3 py-1.5">
                 <span>{row.name}</span>
                 <span className="text-xs text-neutral-500">
-                  {row.quantity} {t('reports.quantity')} · {formatMoney(row.grossMinor, branch.currency)}
+                  {row.quantity} {t('reports.quantity')} · <bdi>{formatMoney(row.grossMinor, branch.currency)}</bdi>
                 </span>
               </li>
             ))}
@@ -129,7 +129,7 @@ export default async function ReportsPage({
             {report.paymentMix.map((row) => (
               <li key={row.method} className="flex items-center justify-between gap-3 px-3 py-1.5">
                 <span>{row.method}</span>
-                <span>{formatMoney(row.amountMinor, branch.currency)}</span>
+                <span><bdi>{formatMoney(row.amountMinor, branch.currency)}</bdi></span>
               </li>
             ))}
           </ul>
@@ -239,7 +239,7 @@ export default async function ReportsPage({
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="rounded-xl border border-neutral-200 bg-white p-4">
       <p className="text-xs uppercase tracking-wide text-neutral-500">{label}</p>

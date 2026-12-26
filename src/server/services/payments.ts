@@ -1,7 +1,7 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { Database, Db } from '@/db';
 import { withTransaction } from '@/db';
-import { orders, payments, shifts, walletTransactions, wallets } from '@/db/schema';
+import { branches, orders, payments, shifts, walletTransactions, wallets } from '@/db/schema';
 import type { Payment } from '@/db/schema';
 import { newId } from '@/lib/ids';
 import { assertBranchAccess, assertCan, resolveTenantScope } from '@/server/auth/actor';
@@ -220,6 +220,76 @@ export async function recordPayment(
     if (!view) throw errors.internal('The order could not be reloaded after the payment.');
     return { payment, order: view, fullyPaid };
   });
+}
+
+export interface RefundablePaymentView {
+  readonly id: string;
+  readonly orderId: string;
+  readonly orderNumber: number;
+  readonly method: string;
+  readonly amountMinor: number;
+  readonly refundedMinor: number;
+  readonly createdAt: string;
+}
+
+/**
+ * Payments a manager can still refund at this branch.
+ *
+ * A payment that was refunded in full has already flipped to REFUNDED and drops
+ * out of this list; a partial refund stays with what is left, so the screen never
+ * offers money that has already gone back.
+ */
+export async function listRefundablePayments(
+  db: Db,
+  params: { actor: SessionActor; branchId: string; limit?: number },
+): Promise<RefundablePaymentView[]> {
+  const branchRows = await db
+    .select({ tenantId: branches.tenantId })
+    .from(branches)
+    .where(eq(branches.id, params.branchId))
+    .limit(1);
+  const branch = branchRows[0];
+  if (!branch) throw errors.notFound('Branch not found.');
+
+  const tenantId = resolveTenantScope(params.actor, branch.tenantId);
+  assertBranchAccess(params.actor, tenantId, params.branchId);
+  assertCan(params.actor, 'order:refund', params.branchId);
+
+  const rows = await db
+    .select({
+      id: payments.id,
+      orderId: payments.orderId,
+      orderNumber: orders.orderNumber,
+      method: payments.method,
+      amountMinor: payments.amountMinor,
+      createdAt: payments.createdAt,
+      refunded: sql<number>`coalesce((
+        select sum(r.amount_minor) from payments r
+         where r.refund_of_payment_id = ${payments.id} and r.status = 'COMPLETED'
+      ), 0)::int`,
+    })
+    .from(payments)
+    .innerJoin(orders, eq(orders.id, payments.orderId))
+    .where(
+      and(
+        eq(payments.tenantId, tenantId),
+        eq(payments.branchId, params.branchId),
+        eq(payments.status, 'COMPLETED'),
+        isNull(payments.refundOfPaymentId),
+      ),
+    )
+    .orderBy(desc(payments.createdAt))
+    .limit(params.limit ?? 50);
+
+  return rows.map((row) => ({
+    id: row.id,
+    orderId: row.orderId,
+    orderNumber: row.orderNumber,
+    method: row.method,
+    amountMinor: row.amountMinor,
+    refundedMinor: row.refunded,
+    createdAt: row.createdAt.toISOString(),
+  }));
 }
 
 export async function refundPayment(

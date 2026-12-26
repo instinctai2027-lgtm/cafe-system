@@ -176,6 +176,13 @@
       "when": 1798313050667,
       "tag": "0024_curvy_hawkeye",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798413050667,
+      "tag": "0025_shift_cash_movements",
+      "breakpoints": true
     }
   ]
 }

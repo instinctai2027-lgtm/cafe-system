@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
@@ -25,6 +25,25 @@ export interface PosOrderLine {
   currency: string;
   placedAt: string;
   customerName: string | null;
+}
+
+interface CashMovement {
+  id: string;
+  kind: 'EXPENSE' | 'WITHDRAWAL' | 'DEPOSIT';
+  amountMinor: number;
+  reason: string;
+  createdAt: string;
+}
+
+interface CashSummary {
+  openingFloatMinor: number;
+  cashSalesMinor: number;
+  cashRefundsMinor: number;
+  expensesMinor: number;
+  withdrawalsMinor: number;
+  depositsMinor: number;
+  expectedCashMinor: number;
+  currency: string;
 }
 
 /**
@@ -88,6 +107,14 @@ export function PosScreen({
   const [countedCash, setCountedCash] = useState('');
   const [managerPin, setManagerPin] = useState('');
   const [zReport, setZReport] = useState<{ expectedCashMinor: number; countedCashMinor: number; varianceMinor: number } | null>(null);
+  const [cashSummary, setCashSummary] = useState<CashSummary | null>(null);
+  const [movements, setMovements] = useState<CashMovement[]>([]);
+  const [showDrawer, setShowDrawer] = useState(false);
+  const [movementKind, setMovementKind] = useState<'EXPENSE' | 'WITHDRAWAL' | 'DEPOSIT'>('EXPENSE');
+  const [movementAmount, setMovementAmount] = useState('');
+  const [movementReason, setMovementReason] = useState('');
+  const [savingMovement, setSavingMovement] = useState(false);
+  const [varianceReason, setVarianceReason] = useState('');
   const [account, setAccount] = useState<{ walletBalanceMinor: number; points: number } | null>(null);
   const [pointsInput, setPointsInput] = useState('');
   const [draft, setDraft] = useState<{
@@ -102,6 +129,29 @@ export function PosScreen({
   // Bumped after a paid order so the customer field remounts empty and the next
   // person's number can be typed straight away.
   const [resetKey, setResetKey] = useState(0);
+
+  // The drawer strip: what the till says should be in the drawer, and every
+  // movement that got it there. A failed read must never block a sale.
+  const loadCash = useCallback(async () => {
+    if (!shift) {
+      setMovements([]);
+      setCashSummary(null);
+      return;
+    }
+    try {
+      const data = await apiFetch<{ movements: CashMovement[]; summary: CashSummary }>(
+        `/api/shifts/${shift}/cash-movements`,
+      );
+      setMovements(data.movements);
+      setCashSummary(data.summary);
+    } catch {
+      // Ignored on purpose: the strip is a reading, not a gate.
+    }
+  }, [shift]);
+
+  useEffect(() => {
+    void loadCash();
+  }, [loadCash]);
 
   // Whatever is in the cart goes to the customer's screen straight away, so the
   // person at the counter watches their order being rung up.
@@ -275,6 +325,8 @@ export function PosScreen({
     setTimeout(() => void publishPaid(), 600);
 
     setNotice({ tone: 'ok', text: t('cashier.orderPaid', { number: created.order.orderNumber }) });
+    // A cash sale changes what should be in the drawer.
+    void loadCash();
     resetPanel();
     setDetailsShown(false);
     setResetKey((current) => current + 1);
@@ -340,6 +392,14 @@ export function PosScreen({
                 />
               </label>
               <label className="flex flex-col gap-0.5 text-[10px] text-neutral-500">
+                {t('cashier.varianceReason')}
+                <input
+                  className="w-40 rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                  value={varianceReason}
+                  onChange={(event) => setVarianceReason(event.target.value.slice(0, 280))}
+                />
+              </label>
+              <label className="flex flex-col gap-0.5 text-[10px] text-neutral-500">
                 {t('cashier.managerPinIfDiff')}
                 <input
                   className="w-20 rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
@@ -361,6 +421,7 @@ export function PosScreen({
                     body: JSON.stringify({
                       countedCashMinor: Math.max(0, Math.round(Number(countedCash) * 100) || 0),
                       ...(managerPin ? { managerPin } : {}),
+                      ...(varianceReason.trim() ? { varianceReason: varianceReason.trim() } : {}),
                     }),
                   })
                     .then((data) => {
@@ -368,6 +429,10 @@ export function PosScreen({
                       setShift(null);
                       setCountedCash('');
                       setManagerPin('');
+                      setVarianceReason('');
+                      setShowDrawer(false);
+                      setMovements([]);
+                      setCashSummary(null);
                       setNotice({ tone: 'ok', text: t('cashier.shiftClosed') });
                     })
                     .catch((caught) =>
@@ -418,6 +483,137 @@ export function PosScreen({
           )}
         </div>
       </div>
+
+      {shift ? (
+        <div className="rounded-xl border border-neutral-200 bg-white px-3 py-2 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <span className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                {t('cashier.drawer')}
+              </span>
+              <span>
+                {t('cashier.expectedNow')}:{' '}
+                <bdi className="font-semibold">{formatMoney(cashSummary?.expectedCashMinor ?? 0, currency)}</bdi>
+              </span>
+              {cashSummary ? (
+                <span className="text-[11px] text-neutral-500">
+                  {t('cashier.cashBreakdown', {
+                    sales: formatMoney(cashSummary.cashSalesMinor, currency),
+                    deposits: formatMoney(cashSummary.depositsMinor, currency),
+                    expenses: formatMoney(cashSummary.expensesMinor, currency),
+                    withdrawals: formatMoney(cashSummary.withdrawalsMinor, currency),
+                  })}
+                </span>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowDrawer((current) => !current)}
+              className="rounded-md border border-neutral-300 px-2.5 py-1 text-xs font-medium text-neutral-700"
+            >
+              {t('cashier.cashMovements')} · {movements.length}
+            </button>
+          </div>
+
+          {showDrawer ? (
+            <div className="mt-2 space-y-2">
+              {movements.length === 0 ? (
+                <p className="text-xs text-neutral-500">{t('cashier.noMovements')}</p>
+              ) : (
+                <ul className="divide-y divide-neutral-100 text-xs">
+                  {movements.map((movement) => (
+                    <li key={movement.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1">
+                      <span className="text-neutral-500">
+                        {new Date(movement.createdAt).toLocaleTimeString(undefined, {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                      <span className="font-medium">
+                        {movement.kind === 'EXPENSE'
+                          ? t('cashier.movementExpense')
+                          : movement.kind === 'WITHDRAWAL'
+                            ? t('cashier.movementWithdrawal')
+                            : t('cashier.movementDeposit')}
+                      </span>
+                      <span className="text-neutral-600">{movement.reason}</span>
+                      <bdi className={movement.kind === 'DEPOSIT' ? 'text-green-700' : 'text-red-700'}>
+                        {movement.kind === 'DEPOSIT' ? '+' : '−'}
+                        {formatMoney(movement.amountMinor, currency)}
+                      </bdi>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="flex flex-col gap-0.5 text-[10px] text-neutral-500">
+                  {t('cashier.cashMovements')}
+                  <select
+                    value={movementKind}
+                    onChange={(event) =>
+                      setMovementKind(event.target.value as 'EXPENSE' | 'WITHDRAWAL' | 'DEPOSIT')
+                    }
+                    className="rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                  >
+                    <option value="EXPENSE">{t('cashier.movementExpense')}</option>
+                    <option value="WITHDRAWAL">{t('cashier.movementWithdrawal')}</option>
+                    <option value="DEPOSIT">{t('cashier.movementDeposit')}</option>
+                  </select>
+                </label>
+                <label className="flex flex-col gap-0.5 text-[10px] text-neutral-500">
+                  {t('cashier.movementAmount')}
+                  <input
+                    className="w-24 rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                    inputMode="decimal"
+                    value={movementAmount}
+                    onChange={(event) => setMovementAmount(event.target.value)}
+                  />
+                </label>
+                <label className="flex flex-col gap-0.5 text-[10px] text-neutral-500">
+                  {t('cashier.movementReason')}
+                  <input
+                    className="w-48 rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
+                    value={movementReason}
+                    onChange={(event) => setMovementReason(event.target.value.slice(0, 280))}
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={savingMovement || movementAmount === '' || movementReason.trim().length < 3}
+                  onClick={() => {
+                    const amountMinor = Math.round(Number(movementAmount) * 100) || 0;
+                    if (amountMinor <= 0) return;
+                    setSavingMovement(true);
+                    setNotice(null);
+                    void apiFetch<{ movements: CashMovement[]; summary: CashSummary }>(
+                      `/api/shifts/${shift}/cash-movements`,
+                      {
+                        method: 'POST',
+                        body: JSON.stringify({ kind: movementKind, amountMinor, reason: movementReason.trim() }),
+                      },
+                    )
+                      .then((data) => {
+                        setMovements(data.movements);
+                        setCashSummary(data.summary);
+                        setMovementAmount('');
+                        setMovementReason('');
+                        setNotice({ tone: 'ok', text: t('cashier.movementSaved') });
+                      })
+                      .catch((caught) =>
+                        setNotice({ tone: 'error', text: errorMessage(caught, t, 'error.unknown') }),
+                      )
+                      .finally(() => setSavingMovement(false));
+                  }}
+                  className="rounded-md border border-neutral-900 px-3 py-1.5 text-xs font-medium text-neutral-900 disabled:opacity-50"
+                >
+                  {t('cashier.addMovement')}
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {zReport ? (
         <div className="rounded-xl border border-neutral-200 bg-white p-3 text-sm">

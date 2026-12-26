@@ -1,7 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { Database, Db } from '@/db';
 import { withTransaction } from '@/db';
-import { branches, orders, payments, shifts } from '@/db/schema';
+import { branches, orders, payments, shiftCashMovements, shifts } from '@/db/schema';
 import type { Shift } from '@/db/schema';
 import { assertBranchAccess, assertCan, resolveTenantScope } from '@/server/auth/actor';
 import type { SessionActor } from '@/server/auth/session';
@@ -33,9 +33,15 @@ export interface ZReport {
   readonly netSalesMinor: number;
   readonly totalsByMethod: Record<'CASH' | 'CARD' | 'WALLET' | 'EWALLET' | 'INSTAPAY', number>;
   readonly openingFloatMinor: number;
+  /** Cash that moved through the drawer outside a sale, so the sum adds up. */
+  readonly expensesMinor: number;
+  readonly withdrawalsMinor: number;
+  readonly depositsMinor: number;
   readonly expectedCashMinor: number;
   readonly countedCashMinor: number;
   readonly varianceMinor: number;
+  /** The closer's words for a drawer that did not match. */
+  readonly varianceReason?: string;
   readonly currency: string;
 }
 
@@ -177,14 +183,37 @@ export async function closeShift(
       .from(payments)
       .where(and(eq(payments.tenantId, tenantId), eq(payments.shiftId, shift.id), eq(payments.status, 'COMPLETED')));
 
-    const expectedCashMinor = shift.openingFloatMinor + totalsByMethod.CASH;
+    const movementRows = await tx
+      .select({
+        kind: shiftCashMovements.kind,
+        total: sql<number>`coalesce(sum(${shiftCashMovements.amountMinor}), 0)::int`,
+      })
+      .from(shiftCashMovements)
+      .where(and(eq(shiftCashMovements.tenantId, tenantId), eq(shiftCashMovements.shiftId, shift.id)))
+      .groupBy(shiftCashMovements.kind);
+    const movements: Record<string, number> = { EXPENSE: 0, WITHDRAWAL: 0, DEPOSIT: 0 };
+    for (const row of movementRows) movements[row.kind] = row.total;
+
+    const expensesMinor = movements.EXPENSE ?? 0;
+    const withdrawalsMinor = movements.WITHDRAWAL ?? 0;
+    const depositsMinor = movements.DEPOSIT ?? 0;
+
+    // Sales in the drawer, plus cash paid in, minus cash paid out.
+    const expectedCashMinor =
+      shift.openingFloatMinor + totalsByMethod.CASH + depositsMinor - expensesMinor - withdrawalsMinor;
     const varianceMinor = params.input.countedCashMinor - expectedCashMinor;
 
     // A drawer that does not match the till is a manager's decision, not the
     // cashier's: a difference has to be signed off with a manager PIN, and the
     // approval is recorded on the shift. A drawer that balances needs nobody.
     let approvedByUserId: string | null = null;
+    const varianceReason = params.input.varianceReason?.trim() ?? '';
     if (varianceMinor !== 0) {
+      if (!varianceReason) {
+        throw errors.validation('The drawer does not match. Say why before closing.', [
+          { field: 'varianceReason', message: 'Required when the drawer does not match' },
+        ]);
+      }
       if (!params.input.managerPin) {
         throw errors.managerApprovalRequired(
           'The counted cash does not match the till. A manager PIN is needed to close it.',
@@ -212,10 +241,14 @@ export async function closeShift(
       netSalesMinor: grossSalesMinor - refundsMinor,
       totalsByMethod,
       openingFloatMinor: shift.openingFloatMinor,
+      expensesMinor,
+      withdrawalsMinor,
+      depositsMinor,
       expectedCashMinor,
       countedCashMinor: params.input.countedCashMinor,
       varianceMinor,
       currency,
+      ...(varianceReason ? { varianceReason } : {}),
       ...(approvedByUserId ? { varianceApprovedByUserId: approvedByUserId } : {}),
     };
 
@@ -228,6 +261,7 @@ export async function closeShift(
         countedCashMinor: params.input.countedCashMinor,
         expectedCashMinor,
         varianceMinor,
+        varianceReason: varianceReason || null,
         zReport,
       })
       .where(and(eq(shifts.id, shift.id), eq(shifts.tenantId, tenantId)))
@@ -243,7 +277,16 @@ export async function closeShift(
       action: 'shift.closed',
       entityType: 'shift',
       entityId: shift.id,
-      after: { expectedCashMinor, countedCashMinor: params.input.countedCashMinor, varianceMinor },
+      after: {
+        expectedCashMinor,
+        countedCashMinor: params.input.countedCashMinor,
+        varianceMinor,
+        varianceReason: varianceReason || null,
+        expensesMinor,
+        withdrawalsMinor,
+        depositsMinor,
+        ...(approvedByUserId ? { varianceApprovedByUserId: approvedByUserId } : {}),
+      },
     });
 
     await enqueueOutboxEvent(tx, {

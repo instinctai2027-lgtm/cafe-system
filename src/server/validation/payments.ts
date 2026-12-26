@@ -38,8 +38,20 @@ export const closeShiftSchema = z
       .trim()
       .regex(/^[0-9]{4,8}$/, 'PIN must be 4 to 8 digits')
       .optional(),
+    /** Required when the drawer does not match, so a shortage is explained. */
+    varianceReason: z.string().trim().min(3).max(280).optional(),
   })
   .strict();
+
+export const cashMovementSchema = z
+  .object({
+    kind: z.enum(['EXPENSE', 'WITHDRAWAL', 'DEPOSIT']),
+    amountMinor: z.number().int().positive().max(100_000_000),
+    reason: z.string().trim().min(3).max(280),
+  })
+  .strict();
+
+export type CashMovementInput = z.infer<typeof cashMovementSchema>;
 
 export type RefundPaymentInput = z.infer<typeof refundPaymentSchema>;
 export type OpenShiftInput = z.infer<typeof openShiftSchema>;

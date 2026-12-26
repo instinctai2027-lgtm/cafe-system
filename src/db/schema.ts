@@ -128,6 +128,16 @@ export const paymentStatusEnum = pgEnum('payment_status', [
 
 export const shiftStatusEnum = pgEnum('shift_status', ['OPEN', 'CLOSED']);
 
+/**
+ * Cash that moves without a sale.
+ *
+ * The till knows every sale, but the drawer also pays the vegetable man and the
+ * owner takes the takings to the safe. Without these rows the expected cash is
+ * only ever right for a shift where nothing but sales happened, and every honest
+ * expense shows up as a shortage.
+ */
+export const cashMovementKindEnum = pgEnum('cash_movement_kind', ['EXPENSE', 'WITHDRAWAL', 'DEPOSIT']);
+
 export const ledgerReasonEnum = pgEnum('ledger_reason', [
   'ORDER_DEDUCTION',
   'RESTOCK',
@@ -1383,6 +1393,8 @@ export const shifts = pgTable(
     countedCashMinor: integer('counted_cash_minor'),
     expectedCashMinor: integer('expected_cash_minor'),
     varianceMinor: integer('variance_minor'),
+    /** Why the drawer did not match, in the closer's words, when it did not. */
+    varianceReason: text('variance_reason'),
     /** Frozen Z-report totals, written once at close. */
     zReport: jsonb('z_report'),
     openedAt: timestamp('opened_at', { withTimezone: true }).notNull().defaultNow(),
@@ -1403,6 +1415,39 @@ export const shifts = pgTable(
     index('shifts_branch_status_idx').on(t.tenantId, t.branchId, t.status, t.openedAt),
     check('shifts_opening_float_non_negative', sql`${t.openingFloatMinor} >= 0`),
     check('shifts_closed_consistency', sql`(${t.status} = 'OPEN' AND ${t.closedAt} IS NULL) OR (${t.status} = 'CLOSED' AND ${t.closedAt} IS NOT NULL)`),
+  ],
+);
+
+/**
+ * One movement of cash in or out of a shift's drawer.
+ *
+ * Amounts are always positive; the kind decides the sign. Expenses and
+ * withdrawals leave the drawer, deposits enter it. The reason is required
+ * because a line that says only "200 out" answers nobody's question later.
+ */
+export const shiftCashMovements = pgTable(
+  'shift_cash_movements',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'restrict' }),
+    branchId: uuid('branch_id').notNull(),
+    shiftId: uuid('shift_id').notNull(),
+    kind: cashMovementKindEnum('kind').notNull(),
+    amountMinor: integer('amount_minor').notNull(),
+    reason: text('reason').notNull(),
+    createdByUserId: uuid('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'shift_cash_movements_shift_fk',
+      columns: [t.tenantId, t.shiftId],
+      foreignColumns: [shifts.tenantId, shifts.id],
+    }).onDelete('restrict'),
+    index('shift_cash_movements_shift_idx').on(t.tenantId, t.shiftId, t.createdAt),
+    check('shift_cash_movements_amount_positive', sql`${t.amountMinor} > 0`),
   ],
 );
 
@@ -1816,6 +1861,11 @@ export const shiftsRelations = relations(shifts, ({ one, many }) => ({
   branch: one(branches, { fields: [shifts.branchId], references: [branches.id] }),
   cashier: one(users, { fields: [shifts.cashierUserId], references: [users.id] }),
   payments: many(payments),
+  cashMovements: many(shiftCashMovements),
+}));
+
+export const shiftCashMovementsRelations = relations(shiftCashMovements, ({ one }) => ({
+  shift: one(shifts, { fields: [shiftCashMovements.shiftId], references: [shifts.id] }),
 }));
 
 export const paymentsRelations = relations(payments, ({ one }) => ({

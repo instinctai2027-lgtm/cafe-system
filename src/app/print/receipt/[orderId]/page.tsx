@@ -125,7 +125,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ orderI
       <section className="mt-[4mm] flex items-end justify-between gap-3">
         <div>
           <p className="text-[7px] tracking-[2px]">رقم الطلب</p>
-          <p className="receipt-num mt-[1mm] text-[30px] leading-none">{order.orderNumber}</p>
+          <p className="receipt-num mt-[1mm] text-[24px] font-semibold leading-none tracking-tight">{order.orderNumber}</p>
         </div>
         <div className="text-left text-[7px] leading-[1.9]">
           <p className="receipt-num">{date}</p>

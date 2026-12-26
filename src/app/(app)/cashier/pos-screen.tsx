@@ -340,7 +340,7 @@ export function PosScreen({
                 />
               </label>
               <label className="flex flex-col gap-0.5 text-[10px] text-neutral-500">
-                {t('cashier.managerPin')}
+                {t('cashier.managerPinIfDiff')}
                 <input
                   className="w-20 rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
                   inputMode="numeric"

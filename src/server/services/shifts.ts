@@ -8,6 +8,7 @@ import type { SessionActor } from '@/server/auth/session';
 import { errors } from '@/server/errors';
 import type { CloseShiftInput, OpenShiftInput } from '@/server/validation/payments';
 import { writeAuditLog } from './audit';
+import { verifyManagerPin } from './manager-approval';
 import { enqueueOutboxEvent } from './outbox';
 import { withReadRetry } from '@/db/retry';
 
@@ -178,6 +179,25 @@ export async function closeShift(
 
     const expectedCashMinor = shift.openingFloatMinor + totalsByMethod.CASH;
     const varianceMinor = params.input.countedCashMinor - expectedCashMinor;
+
+    // A drawer that does not match the till is a manager's decision, not the
+    // cashier's: a difference has to be signed off with a manager PIN, and the
+    // approval is recorded on the shift. A drawer that balances needs nobody.
+    let approvedByUserId: string | null = null;
+    if (varianceMinor !== 0) {
+      if (!params.input.managerPin) {
+        throw errors.managerApprovalRequired(
+          'The counted cash does not match the till. A manager PIN is needed to close it.',
+        );
+      }
+      const approval = await verifyManagerPin(tx, {
+        tenantId,
+        branchId: shift.branchId,
+        pin: params.input.managerPin,
+      });
+      approvedByUserId = approval.managerUserId;
+    }
+
     const closedAt = new Date();
 
     const zReport: ZReport = {
@@ -196,6 +216,7 @@ export async function closeShift(
       countedCashMinor: params.input.countedCashMinor,
       varianceMinor,
       currency,
+      ...(approvedByUserId ? { varianceApprovedByUserId: approvedByUserId } : {}),
     };
 
     const updatedRows = await tx

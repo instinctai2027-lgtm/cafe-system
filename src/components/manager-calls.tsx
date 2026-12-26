@@ -58,9 +58,17 @@ export function ManagerCalls({
   useEffect(() => {
     if (!canAnswer) return;
     void load();
-    const timer = setInterval(() => void load(), 15_000);
-    return () => clearInterval(timer);
-  }, [canAnswer, load]);
+    // A call is somebody standing at the counter waiting. The branch stream says
+    // the moment one is raised, and the short poll is only a safety net for a
+    // dropped stream.
+    const events = new EventSource(`/api/events?branch=${branchId}`);
+    events.addEventListener('orders', () => void load());
+    const timer = setInterval(() => void load(), 5_000);
+    return () => {
+      clearInterval(timer);
+      events.close();
+    };
+  }, [canAnswer, branchId, load]);
 
   async function raise(): Promise<void> {
     setBusy(true);

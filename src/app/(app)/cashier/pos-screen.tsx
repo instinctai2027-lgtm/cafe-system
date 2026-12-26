@@ -78,6 +78,9 @@ export function PosScreen({
   // clearing the till must not wipe it, so the pointer is held until the next
   // item is rung up.
   const [paidOrderId, setPaidOrderId] = useState<string | null>(null);
+  // A ref as well as state: the cart clears in the same tick the order is paid,
+  // and the publish effect must not race that clear and wipe the pointer.
+  const paidOrderRef = useRef<string | null>(null);
   const [shift, setShift] = useState<string | null>(shiftId);
   const [floatInput, setFloatInput] = useState('0');
   const [openingShift, setOpeningShift] = useState(false);
@@ -117,7 +120,7 @@ export function PosScreen({
             },
     };
     // A paid order owns the screen until something new is rung up.
-    if (paidOrderId && draft.lineCount === 0) return;
+    if (paidOrderRef.current && draft.lineCount === 0) return;
     const key = JSON.stringify(payload);
     // One publish per actual change: adding an item must reach the customer screen
     // at once, and an unchanged cart must not keep re-writing the row.
@@ -142,7 +145,10 @@ export function PosScreen({
   // The customer's balance and points, read as soon as they are linked: the till
   // can then say "not enough" before it takes any money.
   useEffect(() => {
-    if (draft.lineCount > 0 && paidOrderId) setPaidOrderId(null);
+    if (draft.lineCount > 0 && paidOrderRef.current) {
+      paidOrderRef.current = null;
+      setPaidOrderId(null);
+    }
   }, [draft.lineCount, paidOrderId]);
 
   useEffect(() => {
@@ -251,12 +257,18 @@ export function PosScreen({
 
     // The customer walks away with paper: the receipt opens and prints itself.
     window.open(`/print/receipt/${created.order.id}`, '_blank', 'width=420,height=640');
-    // The paid order goes to the customer screen and stays for its thank-you.
+    // The paid order goes to the customer screen and stays for its thank-you. It
+    // is published twice on purpose: the cart clears right after this, and the
+    // second publish wins any race with that clear.
+    paidOrderRef.current = created.order.id;
     setPaidOrderId(created.order.id);
-    void apiFetch('/api/display/publish', {
-      method: 'POST',
-      body: JSON.stringify({ branchId, orderId: created.order.id, paymentMode: method }),
-    }).catch(() => {});
+    const publishPaid = () =>
+      apiFetch('/api/display/publish', {
+        method: 'POST',
+        body: JSON.stringify({ branchId, orderId: created.order.id, paymentMode: method }),
+      }).catch(() => {});
+    void publishPaid();
+    setTimeout(() => void publishPaid(), 600);
 
     setNotice({ tone: 'ok', text: t('cashier.orderPaid', { number: created.order.orderNumber }) });
     resetPanel();

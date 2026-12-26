@@ -6,6 +6,7 @@ import { requirePermission, type Permission } from '@/server/auth/permissions';
 import type { SessionActor } from '@/server/auth/session';
 import { resolveTenantScope } from '@/server/auth/actor';
 import { newOpaqueToken } from '@/lib/ids';
+import { randomBytes } from 'node:crypto';
 
 /**
  * Customer accounts.
@@ -59,8 +60,46 @@ export function formatEgyptianPhone(normalized: string): string {
  * hand out the phone number, and it must not be guessable into another
  * customer's account.
  */
+/**
+ * A customer's barcode.
+ *
+ * It is the identity a cashier scans at the counter, so it must not be guessable
+ * and must not encode the phone number: 16 random bytes rendered in a 32-letter
+ * alphabet, fixed length, "C" prefix so a human can tell it apart. Two customers
+ * cannot share one (unique index), and a customer can replace theirs if it leaks.
+ */
+const BARCODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const BARCODE_LENGTH = 20;
+
 function newBarcode(): string {
-  return `C${newOpaqueToken(9).replace(/[^A-Za-z0-9]/g, '').slice(0, 11).toUpperCase()}`;
+  const bytes = randomBytes(BARCODE_LENGTH - 1);
+  let out = 'C';
+  for (let index = 0; index < BARCODE_LENGTH - 1; index += 1) {
+    out += BARCODE_ALPHABET[bytes[index]! % BARCODE_ALPHABET.length];
+  }
+  return out;
+}
+
+/**
+ * Replaces a customer's barcode.
+ *
+ * The old one stops working immediately: every lookup goes through the column,
+ * so there is nothing cached to expire. The change is audited by the caller.
+ */
+export async function rotateCustomerBarcode(
+  db: Database,
+  params: { tenantId: string; customerId: string },
+): Promise<string> {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const barcode = newBarcode();
+    const updated = await db
+      .update(customers)
+      .set({ barcode, updatedAt: new Date() })
+      .where(and(eq(customers.tenantId, params.tenantId), eq(customers.id, params.customerId)))
+      .returning({ barcode: customers.barcode });
+    if (updated[0]) return updated[0].barcode;
+  }
+  throw errors.internal('The barcode could not be replaced.');
 }
 
 export interface CustomerView {

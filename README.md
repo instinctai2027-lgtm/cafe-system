@@ -225,6 +225,17 @@ paid service, a persistent worker or extra infrastructure.
 
 ## 7. Known limits / hardening left
 
+- **The customer display mirrors the till, not the newest order.** `display_state` holds one pointer
+  per branch: the cashier publishes the order they are working on (`POST /api/display/publish`, needs
+  `order:read` on that branch) and `/display/<kioskToken>` reads it back through a branch-scoped
+  query, so the screen shows exactly what the order says - items, discounts, tax, service charge,
+  total, the payment methods the branch takes - and a welcome screen when nothing is published. No
+  customer name or phone number ever reaches that screen.
+- **A customer's barcode is random, replaceable and not their phone number.** Twenty characters from a
+  32-letter alphabet over 19 random bytes, prefixed `C`; the unique index refuses a duplicate and no
+  lookup caches it, so replacing it (from the customer's own page, three times an hour at most) makes
+  the old one stop working at once. Scanning it at the counter is the same lookup as typing the phone:
+  the cashier's customer field searches by barcode and links the customer to the order.
 - **The screens hear about a change instead of polling.** `GET /api/events?branch=…` is a
   server-sent stream that carries one thing: a change signal for that branch. Staff authenticate with
   their session (`order:read` on the branch); a device uses the branch's kiosk token. The stream

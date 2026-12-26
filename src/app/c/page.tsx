@@ -9,6 +9,7 @@ import { getLocale } from '@/lib/i18n/server';
 import { translate } from '@/lib/i18n/dictionary';
 import { formatMoney } from '@/lib/ui/format';
 import { OrderBarcode } from '@/components/order-barcode';
+import { RotateBarcode } from '@/components/rotate-barcode';
 
 export const dynamic = 'force-dynamic';
 
@@ -71,6 +72,7 @@ export default async function CustomerAccountPage() {
           {account.customer.barcode}
         </p>
         <p className="mt-1 text-center text-xs text-neutral-400">{t('c.barcodeHint')}</p>
+        <RotateBarcode />
       </section>
 
       {account.orders[0] && !['PAID', 'CANCELLED', 'VOID'].includes(account.orders[0].status) ? (
@@ -92,7 +94,7 @@ export default async function CustomerAccountPage() {
             {account.orders.map((order) => (
               <li key={order.id} className="flex items-center justify-between px-4 py-2.5 text-sm">
                 <span className="font-medium">#{order.orderNumber}</span>
-                <span className="text-neutral-500">{order.status}</span>
+                <span className="text-neutral-500">{t(`status.${order.status}` as 'status.PENDING')}</span>
                 <span className="font-semibold">{formatMoney(order.totalMinor, order.currency)}</span>
               </li>
             ))}

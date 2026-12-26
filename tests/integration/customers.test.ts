@@ -180,3 +180,31 @@ describe('a cashier order needs a customer', () => {
     ).rejects.toBeInstanceOf(AppError);
   });
 });
+
+describe('customer barcode', () => {
+  it('is long, random-looking and not derived from the phone number', async () => {
+    const { createCustomer, rotateCustomerBarcode } = await import('@/server/services/customers');
+    const actor = await actorFor('manager.maadi@demo.local');
+
+    const created = await createCustomer(db(), {
+      actor,
+      phone: '01033334444',
+      name: 'Barcode Test',
+    });
+
+    expect(created.barcode).toMatch(/^C[A-Z2-9]{19}$/);
+    expect(created.barcode).not.toContain('01033334444');
+    expect(created.barcode.length).toBe(20);
+
+    const rotated = await rotateCustomerBarcode(db(), {
+      tenantId: SEED.org,
+      customerId: created.id,
+    });
+    expect(rotated).toMatch(/^C[A-Z2-9]{19}$/);
+    expect(rotated).not.toBe(created.barcode);
+
+    // the old barcode no longer finds anybody
+    const { findByBarcode } = await import('@/server/services/customers');
+    await expect(findByBarcode(db(), { actor, barcode: created.barcode })).rejects.toThrow();
+  });
+});

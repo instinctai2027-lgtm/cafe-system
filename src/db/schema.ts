@@ -927,6 +927,38 @@ export const loyaltyTransactions = pgTable(
 );
 
 /* -------------------------------------------------------------------------- */
+/* Customer-facing display                                                    */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * What the screen behind the counter is showing right now.
+ *
+ * One row per branch: the cashier publishes the order they are working on, and
+ * the display reads that row. It is a pointer, not a copy - the display loads the
+ * order through the normal read path, so a published order can never show prices
+ * or items that the order does not have.
+ */
+export const displayState = pgTable(
+  'display_state',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    tenantId: uuid('tenant_id').notNull(),
+    branchId: uuid('branch_id').notNull(),
+    orderId: uuid('order_id'),
+    updatedByUserId: uuid('updated_by_user_id'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('display_state_branch_uq').on(t.branchId),
+    foreignKey({
+      name: 'display_state_branch_fk',
+      columns: [t.tenantId, t.branchId],
+      foreignColumns: [branches.tenantId, branches.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+/* -------------------------------------------------------------------------- */
 /* Rate limits                                                                */
 /* -------------------------------------------------------------------------- */
 

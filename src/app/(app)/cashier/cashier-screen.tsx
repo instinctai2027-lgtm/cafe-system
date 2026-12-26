@@ -81,6 +81,20 @@ export function CashierScreen({
   // Same poller as the kitchen screen: incremental by `since`, backs off when the
   // network misbehaves, and pauses while the tab is hidden.
   const pollerRef = useRef<ReturnType<typeof createPoller<OrderView>> | null>(null);
+  // Tell the screen behind the counter which order this till is working on.
+  // The display only ever reads it back through a branch-scoped query.
+  const publishedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!selectedId || publishedRef.current === selectedId) return;
+    publishedRef.current = selectedId;
+    void apiFetch('/api/display/publish', {
+      method: 'POST',
+      body: JSON.stringify({ branchId, orderId: selectedId }),
+    }).catch(() => {
+      // The display is a convenience; a failure must never block the till.
+    });
+  }, [selectedId, branchId]);
+
   useEffect(() => {
     const poller = createPoller<OrderView>({
       baseIntervalMs: 5_000,

@@ -1,0 +1,43 @@
+import { getDb } from '@/db';
+import { getDisplayView } from '@/server/services/display';
+import { resolveBranchByKioskToken } from '@/server/services/table-context';
+import { getLocale } from '@/lib/i18n/server';
+import { translate } from '@/lib/i18n/dictionary';
+import { DisplayScreen } from '@/components/display-screen';
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * The screen that faces the customer.
+ *
+ * It mirrors the order the cashier is working on - the cashier publishes it, and
+ * this page reads that pointer - and shows a welcome screen when there is none.
+ * No admin controls, no internal notes, and no customer identity beyond the
+ * order's own items and totals.
+ */
+export default async function DisplayPage({ params }: { params: Promise<{ token: string }> }) {
+  const { token } = await params;
+  const locale = await getLocale();
+  const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
+  const db = getDb();
+
+  const branch = await resolveBranchByKioskToken(db, token).catch(() => null);
+  if (!branch) {
+    return (
+      <main className="flex min-h-dvh items-center justify-center bg-neutral-950 p-8 text-center text-white">
+        <p className="text-lg text-neutral-400">{t('pickup.unknownBranch')}</p>
+      </main>
+    );
+  }
+
+  const view = await getDisplayView(db, { tenantId: branch.tenantId, branchId: branch.id });
+
+  return (
+    <DisplayScreen
+      branchId={branch.id}
+      kioskToken={token}
+      branchName={branch.name}
+      initial={view}
+    />
+  );
+}

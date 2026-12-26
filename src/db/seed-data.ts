@@ -308,6 +308,7 @@ export async function seedDemoData(db: Database): Promise<SeedSummary> {
       fullName: 'Salma Fathy',
       passwordHash,
       pinHash: cashierPinHash,
+      displayToken: 'seed-display-maadi-cashier-8f2c41',
     },
     {
       id: SEED.users.cashierZayed,
@@ -316,6 +317,7 @@ export async function seedDemoData(db: Database): Promise<SeedSummary> {
       fullName: 'Omar Tarek',
       passwordHash,
       pinHash: null,
+      displayToken: 'seed-display-zayed-cashier-3a7d95',
     },
     {
       id: SEED.users.waiterMaadi,

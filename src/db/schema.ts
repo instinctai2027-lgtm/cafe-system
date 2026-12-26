@@ -210,9 +210,6 @@ export const branches = pgTable(
      */
     loyaltyPointsPerUnit: integer('loyalty_points_per_unit').notNull().default(0),
     loyaltyMaxRedeemBp: integer('loyalty_max_redeem_bp').notNull().default(0),
-    /** Where a customer sends the money for an e-wallet or InstaPay payment. */
-    walletNumber: text('wallet_number'),
-    instapayHandle: text('instapay_handle'),
     isActive: boolean('is_active').notNull().default(true),
     /**
      * Existing branches keep the waiter workflow they already run, so the default
@@ -288,12 +285,32 @@ export const users = pgTable(
     mustChangePassword: boolean('must_change_password').notNull().default(false),
     isPlatformAdmin: boolean('is_platform_admin').notNull().default(false),
     isActive: boolean('is_active').notNull().default(true),
+    /**
+     * Where a customer sends an e-wallet or InstaPay payment, per person.
+     *
+     * The money goes to the cashier who took the order, not to the branch, so the
+     * display shows the details of that cashier. Admin- or owner-set, and shown to
+     * the customer only while a payment is being taken.
+     */
+    walletNumber: text('wallet_number'),
+    instapayHandle: text('instapay_handle'),
+    /**
+     * The code the customer display at this cashier's counter uses.
+     *
+     * Two cashiers stand at two ends of the same branch, so each screen belongs to
+     * a person: /display/<token> shows that cashier's order and nothing else, and
+     * rotating the token cuts off a screen that should no longer be trusted.
+     */
+    displayToken: text('display_token'),
     lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex('users_email_lower_uq').on(sql`lower(${t.email})`),
+    uniqueIndex('users_display_token_uq')
+      .on(t.displayToken)
+      .where(sql`${t.displayToken} IS NOT NULL`),
     index('users_tenant_idx').on(t.tenantId),
     check('users_platform_admin_tenant', sql`(${t.tenantId} IS NULL) = ${t.isPlatformAdmin}`),
   ],
@@ -958,11 +975,24 @@ export const displayState = pgTable(
     tenantId: uuid('tenant_id').notNull(),
     branchId: uuid('branch_id').notNull(),
     orderId: uuid('order_id'),
+    /**
+     * The cashier whose till this row belongs to. The screen shows one pane per
+     * cashier, so the pointer is per person, not per branch: two cashiers on one
+     * counter each get their own half with their own order and their own payment
+     * details.
+     */
+    userId: uuid('user_id').notNull(),
+    /**
+     * What the till is asking the customer to do right now: null shows the order,
+     * EWALLET/INSTAPAY show that cashier's payment details with the total above
+     * them. Cash and card keep the order on screen.
+     */
+    paymentMode: text('payment_mode'),
     updatedByUserId: uuid('updated_by_user_id'),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    unique('display_state_branch_uq').on(t.branchId),
+    unique('display_state_user_uq').on(t.userId),
     foreignKey({
       name: 'display_state_branch_fk',
       columns: [t.tenantId, t.branchId],

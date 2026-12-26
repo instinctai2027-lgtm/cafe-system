@@ -1,6 +1,6 @@
 import { getDb } from '@/db';
 import { getDisplayView } from '@/server/services/display';
-import { resolveBranchByKioskToken } from '@/server/services/table-context';
+import { resolveDisplayByToken } from '@/server/services/table-context';
 import { getLocale } from '@/lib/i18n/server';
 import { translate } from '@/lib/i18n/dictionary';
 import { DisplayScreen } from '@/components/display-screen';
@@ -21,8 +21,8 @@ export default async function DisplayPage({ params }: { params: Promise<{ token:
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const db = getDb();
 
-  const branch = await resolveBranchByKioskToken(db, token).catch(() => null);
-  if (!branch) {
+  const screen = await resolveDisplayByToken(db, token).catch(() => null);
+  if (!screen) {
     return (
       <main className="flex min-h-dvh items-center justify-center bg-neutral-950 p-8 text-center text-white">
         <p className="text-lg text-neutral-400">{t('pickup.unknownBranch')}</p>
@@ -30,13 +30,18 @@ export default async function DisplayPage({ params }: { params: Promise<{ token:
     );
   }
 
-  const view = await getDisplayView(db, { tenantId: branch.tenantId, branchId: branch.id });
+  const view = await getDisplayView(db, {
+    tenantId: screen.tenantId,
+    branchId: screen.branchId,
+    userId: screen.userId,
+  });
 
   return (
     <DisplayScreen
-      branchId={branch.id}
-      kioskToken={token}
-      branchName={branch.name}
+      branchId={screen.branchId}
+      displayToken={token}
+      branchName={screen.branchName}
+      cashierName={screen.cashierName}
       initial={view}
     />
   );

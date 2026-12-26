@@ -1,4 +1,4 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq } from 'drizzle-orm';
 
 import type { Db } from '@/db';
 import { displayState, orderItems, orders } from '@/db/schema';
@@ -44,11 +44,12 @@ export async function publishDisplayOrder(
     .values({
       tenantId,
       branchId: params.branchId,
+      userId: params.actor.userId,
       orderId: params.orderId,
       updatedByUserId: params.actor.userId,
     })
     .onConflictDoUpdate({
-      target: displayState.branchId,
+      target: displayState.userId,
       set: {
         orderId: params.orderId,
         updatedByUserId: params.actor.userId,
@@ -109,12 +110,18 @@ function finishedHoldMs(): number {
  */
 export async function getDisplayView(
   db: Db,
-  params: { tenantId: string; branchId: string },
+  params: { tenantId: string; branchId: string; userId: string },
 ): Promise<DisplayView> {
+  // One pointer per cashier: this screen shows what this till is working on and
+  // never what the cashier at the other end of the branch is doing.
   const state = await db
-    .select({ orderId: displayState.orderId, updatedAt: displayState.updatedAt })
+    .select({
+      orderId: displayState.orderId,
+      updatedAt: displayState.updatedAt,
+      userId: displayState.userId,
+    })
     .from(displayState)
-    .where(eq(displayState.branchId, params.branchId))
+    .where(and(eq(displayState.branchId, params.branchId), eq(displayState.userId, params.userId)))
     .limit(1);
 
   const pointer = state[0];
@@ -155,7 +162,7 @@ export async function getDisplayView(
   if (FINISHED_STATUSES.has(order.status)) {
     const clearsAt = new Date(order.updatedAt.getTime() + finishedHoldMs());
     if (Date.now() >= clearsAt.getTime()) {
-      await clearDisplayPointer(db, params, pointer.orderId);
+      await clearDisplayPointer(db, params, pointer.orderId, pointer.userId);
       return { publishedAt: null, order: null, hideAfter: null };
     }
     hideAfter = clearsAt.toISOString();
@@ -206,9 +213,16 @@ async function clearDisplayPointer(
   db: Db,
   params: { branchId: string },
   orderId: string,
+  userId: string,
 ): Promise<void> {
   await db
     .update(displayState)
     .set({ orderId: null, updatedAt: new Date() })
-    .where(and(eq(displayState.branchId, params.branchId), eq(displayState.orderId, orderId)));
+    .where(
+      and(
+        eq(displayState.branchId, params.branchId),
+        eq(displayState.userId, userId),
+        eq(displayState.orderId, orderId),
+      ),
+    );
 }

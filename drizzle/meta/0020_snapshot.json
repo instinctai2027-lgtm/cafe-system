@@ -1,5 +1,5 @@
 {
-  "id": "c44e4e96-0bfb-4c6e-a9ec-26b6206778b2",
+  "id": "97d9ab83-a91e-492b-a073-7bd81c8d09e2",
   "prevId": "d6f6efed-b305-4296-9c31-c57a8eac11c5",
   "version": "7",
   "dialect": "postgresql",
@@ -504,18 +504,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
-        },
-        "wallet_number": {
-          "name": "wallet_number",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "instapay_handle": {
-          "name": "instapay_handle",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "is_active": {
           "name": "is_active",
@@ -1778,6 +1766,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "payment_mode": {
+          "name": "payment_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "updated_by_user_id": {
           "name": "updated_by_user_id",
           "type": "uuid",
@@ -1812,11 +1812,11 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "display_state_branch_uq": {
-          "name": "display_state_branch_uq",
+        "display_state_user_uq": {
+          "name": "display_state_user_uq",
           "nullsNotDistinct": false,
           "columns": [
-            "branch_id"
+            "user_id"
           ]
         }
       },
@@ -6135,6 +6135,24 @@
           "notNull": true,
           "default": true
         },
+        "wallet_number": {
+          "name": "wallet_number",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "instapay_handle": {
+          "name": "instapay_handle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "display_token": {
+          "name": "display_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "last_login_at": {
           "name": "last_login_at",
           "type": "timestamp with time zone",
@@ -6168,6 +6186,22 @@
             }
           ],
           "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "users_display_token_uq": {
+          "name": "users_display_token_uq",
+          "columns": [
+            {
+              "expression": "display_token",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"users\".\"display_token\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}

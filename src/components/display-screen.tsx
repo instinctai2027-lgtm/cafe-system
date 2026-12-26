@@ -20,7 +20,11 @@ interface DisplayOrder {
 interface DisplayView {
   publishedAt: string | null;
   order: DisplayOrder | null;
+  hideAfter?: string | null;
 }
+
+/** Where the device remembers the screen it was paired with. */
+const STORAGE_KEY = 'cafe.display.token';
 
 /**
  * The customer's screen: the order the cashier is working on, live.
@@ -32,45 +36,65 @@ interface DisplayView {
  */
 export function DisplayScreen({
   branchId,
-  kioskToken,
+  displayToken,
   branchName,
+  cashierName,
   initial,
 }: {
   branchId: string;
-  kioskToken: string;
+  displayToken: string;
   branchName: string;
+  cashierName?: string;
   initial: DisplayView;
 }) {
   const { t } = useI18n();
   const [view, setView] = useState<DisplayView>(initial);
 
   useEffect(() => {
+    // Scan once, and this device is paired: the token it was opened with is kept,
+    // so a restart, a browser reopen or a power cut brings the same screen back
+    // without anyone scanning again.
+    try {
+      window.localStorage.setItem(STORAGE_KEY, displayToken);
+    } catch {
+      // Private mode: the screen still works for this visit.
+    }
+
     let cancelled = false;
+    let hideTimer: ReturnType<typeof setTimeout> | null = null;
     const load = async () => {
-      const response = await fetch(`/api/display/state?kiosk=${encodeURIComponent(kioskToken)}`, {
+      const response = await fetch(`/api/display/state?token=${encodeURIComponent(displayToken)}`, {
         cache: 'no-store',
       }).catch(() => null);
       if (!response?.ok || cancelled) return;
       const body = (await response.json()) as { data?: DisplayView };
-      if (body.data) setView(body.data);
+      if (!body.data) return;
+      setView(body.data);
+      // A finished order clears itself on the server; this makes the screen fall
+      // back at the same moment instead of waiting for the next poll.
+      if (hideTimer) clearTimeout(hideTimer);
+      if (body.data.hideAfter) {
+        const wait = Math.max(0, new Date(body.data.hideAfter).getTime() - Date.now()) + 500;
+        hideTimer = setTimeout(() => void load(), wait);
+      }
     };
 
     const interval = setInterval(load, 4000);
-    const events = new EventSource(
-      `/api/events?branch=${branchId}&kiosk=${encodeURIComponent(kioskToken)}`,
-    );
+    const events = new EventSource(`/api/events?branch=${branchId}&display=${encodeURIComponent(displayToken)}`);
     events.addEventListener('orders', () => void load());
     return () => {
       cancelled = true;
       clearInterval(interval);
+      if (hideTimer) clearTimeout(hideTimer);
       events.close();
     };
-  }, [branchId, kioskToken]);
+  }, [branchId, displayToken]);
 
   if (!view.order) {
     return (
       <main className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-neutral-950 p-10 text-center text-white">
         <h1 className="text-4xl font-semibold">{branchName}</h1>
+        {cashierName ? <p className="text-lg text-neutral-500">{cashierName}</p> : null}
         <p className="text-xl text-neutral-400">{t('display.welcome')}</p>
       </main>
     );

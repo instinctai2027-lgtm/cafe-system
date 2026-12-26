@@ -2,7 +2,7 @@ import { and, eq, sql } from 'drizzle-orm';
 
 import { getDb } from '@/db';
 import { displayState, orders } from '@/db/schema';
-import { resolveBranchByKioskToken } from '@/server/services/table-context';
+import { resolveBranchByKioskToken, resolveDisplayByToken } from '@/server/services/table-context';
 import { requireActorFromRequest } from '@/server/auth/actor';
 import { hasPermission } from '@/server/auth/permissions';
 import { errors } from '@/server/errors';
@@ -28,9 +28,17 @@ export async function GET(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const branchId = url.searchParams.get('branch') ?? '';
   const kioskToken = url.searchParams.get('kiosk') ?? '';
+  const displayToken = url.searchParams.get('display') ?? '';
   const db = getDb();
 
-  if (kioskToken) {
+  // A customer display watches its own cashier only: the stream carries that one
+  // pointer, so one counter's activity never wakes the other counter's screen.
+  let displayUserId: string | null = null;
+  if (displayToken) {
+    const screen = await resolveDisplayByToken(db, displayToken).catch(() => null);
+    if (!screen || screen.branchId !== branchId) throw errors.forbidden('This screen is not linked to that branch.');
+    displayUserId = screen.userId;
+  } else if (kioskToken) {
     const branch = await resolveBranchByKioskToken(db, kioskToken).catch(() => null);
     if (!branch || branch.id !== branchId) throw errors.forbidden('This device is not linked to that branch.');
   } else {
@@ -62,7 +70,11 @@ export async function GET(request: Request): Promise<Response> {
         const displayRows = await db
           .select({ orderId: displayState.orderId, updatedAt: displayState.updatedAt })
           .from(displayState)
-          .where(eq(displayState.branchId, branchId))
+          .where(
+            displayUserId
+              ? and(eq(displayState.branchId, branchId), eq(displayState.userId, displayUserId))
+              : eq(displayState.branchId, branchId),
+          )
           .limit(1);
         const display = displayRows[0];
         return `${rows[0]?.count ?? 0}:${rows[0]?.newest ?? ''}:${display?.orderId ?? ''}:${display?.updatedAt?.toISOString() ?? ''}`;

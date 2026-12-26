@@ -3,6 +3,7 @@ import type { Database, Db } from '@/db';
 import { branches, roles, sessions, userBranches, userRoles, users } from '@/db/schema';
 import { assertBranchAccess, assertCan, resolveTenantScope } from '@/server/auth/actor';
 import { hashSecret } from '@/server/auth/password';
+import { randomBytes } from 'node:crypto';
 import type { SessionActor } from '@/server/auth/session';
 import { errors } from '@/server/errors';
 import { writeAuditLog } from './audit';
@@ -112,6 +113,16 @@ function isOwner(actor: SessionActor): boolean {
   return actor.isPlatformAdmin || actor.roles.some((role) => role.code === 'OWNER' || role.code === 'SUPER_ADMIN');
 }
 
+/**
+ * The code in a cashier's display link.
+ *
+ * Long and random, like every other token in the app: a screen link is a key to
+ * what a counter is doing, so it is not something anyone should be able to guess.
+ */
+export function newDisplayToken(): string {
+  return `disp-${randomBytes(16).toString('base64url')}`;
+}
+
 async function resolveRoleId(db: Db, roleCode: string): Promise<string> {
   const rows = await db.select({ id: roles.id }).from(roles).where(eq(roles.code, roleCode as never)).limit(1);
   const role = rows[0];
@@ -166,8 +177,18 @@ export async function createPerson(db: Database, input: CreatePersonInput): Prom
     const inserted = await tx
       .insert(users)
       // Somebody else chose this password, so the account is asked to change it
-      // the first time it signs in.
-      .values({ tenantId, email, fullName, passwordHash, pinHash, isActive: true, mustChangePassword: true })
+      // the first time it signs in. A cashier also gets a display token here, so
+      // their screen link exists before they ever sign in.
+      .values({
+        tenantId,
+        email,
+        fullName,
+        passwordHash,
+        pinHash,
+        isActive: true,
+        mustChangePassword: true,
+        displayToken: input.roleCode === 'CASHIER' ? newDisplayToken() : null,
+      })
       .returning({ id: users.id });
     const userId = inserted[0]!.id;
 

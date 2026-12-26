@@ -1,6 +1,6 @@
 import { getDb } from '@/db';
 import { getDisplayView } from '@/server/services/display';
-import { resolveBranchByKioskToken } from '@/server/services/table-context';
+import { resolveDisplayByToken } from '@/server/services/table-context';
 import { jsonOk, route } from '@/server/http/api';
 import { errors } from '@/server/errors';
 
@@ -15,12 +15,16 @@ export const dynamic = 'force-dynamic';
  */
 export const GET = route(async (request: Request) => {
   const url = new URL(request.url);
-  const kioskToken = url.searchParams.get('kiosk') ?? '';
+  const token = url.searchParams.get('token') ?? '';
   const db = getDb();
 
-  const branch = await resolveBranchByKioskToken(db, kioskToken).catch(() => null);
-  if (!branch) throw errors.forbidden('This screen is not linked to a branch.');
+  const screen = await resolveDisplayByToken(db, token).catch(() => null);
+  if (!screen) throw errors.forbidden('This screen is not linked to a cashier.');
 
-  const view = await getDisplayView(db, { tenantId: branch.tenantId, branchId: branch.id });
+  const view = await getDisplayView(db, {
+    tenantId: screen.tenantId,
+    branchId: screen.branchId,
+    userId: screen.userId,
+  });
   return jsonOk(view);
 });

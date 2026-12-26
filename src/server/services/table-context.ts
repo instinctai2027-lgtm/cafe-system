@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '@/db';
-import { branches, diningTables, organizations } from '@/db/schema';
+import { branches, diningTables, organizations, userBranches, users } from '@/db/schema';
 import { AppError, errors } from '@/server/errors';
 import type { BranchContext } from './menu-context';
 
@@ -86,4 +86,50 @@ export async function resolveBranchByKioskToken(db: Db, token: string): Promise<
     throw errors.notFound('This kiosk link is no longer active.');
   }
   return row;
+}
+
+export interface DisplayScreenContext {
+  readonly userId: string;
+  readonly branchId: string;
+  readonly tenantId: string;
+  readonly cashierName: string;
+  readonly branchName: string;
+}
+
+/**
+ * The cashier a display screen belongs to, from the token in its link.
+ *
+ * One screen per cashier: the token names a person, and the person names their
+ * branch. A disabled account stops resolving, so a screen left signed in at a
+ * counter goes dark the moment the employee is switched off.
+ */
+export async function resolveDisplayByToken(
+  db: Db,
+  token: string,
+): Promise<DisplayScreenContext | null> {
+  const rows = await db
+    .select({
+      userId: users.id,
+      fullName: users.fullName,
+      tenantId: users.tenantId,
+      isActive: users.isActive,
+      branchId: userBranches.branchId,
+      branchName: branches.name,
+      branchActive: branches.isActive,
+    })
+    .from(users)
+    .innerJoin(userBranches, eq(userBranches.userId, users.id))
+    .innerJoin(branches, eq(branches.id, userBranches.branchId))
+    .where(and(eq(users.displayToken, token), eq(users.isActive, true)))
+    .limit(1);
+
+  const row = rows[0];
+  if (!row || !row.branchActive || !row.tenantId) return null;
+  return {
+    userId: row.userId,
+    branchId: row.branchId,
+    tenantId: row.tenantId,
+    cashierName: row.fullName,
+    branchName: row.branchName,
+  };
 }

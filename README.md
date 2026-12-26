@@ -229,6 +229,10 @@ paid service, a persistent worker or extra infrastructure.
   `verifyManagerPin` allows 20 attempts per branch per fifteen minutes before it compares any hash.
   The counter uses its own connection rather than the order's transaction on purpose: a count that
   rolled back with the failed attempt it was guarding would count nothing.
+- **Request bodies are capped at 256 KB.** `readJson` refuses a larger body before parsing it, by
+  `content-length` when the client sends one and by the measured size when it does not (a chunked
+  body carries no length). The biggest legitimate payload - an offline outbox batch from a waiter's
+  phone - is several times smaller than that.
 - **The public routes are rate limited; the staff screens are not counted.** `POST
   /api/public/orders` allows 10 requests per minute and `GET /api/public/menu` 120, counted per
   client address and per QR/kiosk token, so one table cannot spend the branch's budget and a shared

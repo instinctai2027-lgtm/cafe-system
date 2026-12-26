@@ -67,6 +67,16 @@ export function toAppError(error: unknown): AppError {
   });
 }
 
+/**
+ * The largest body any route in this app accepts.
+ *
+ * The biggest legitimate payload is an offline outbox batch from a waiter's
+ * phone; 256 KB is several times that. Anything larger is refused before it is
+ * parsed, so a large body cannot be turned into memory and CPU on a function
+ * that also serves the kitchen.
+ */
+export const MAX_BODY_BYTES = 256 * 1024;
+
 export async function readJson(request: Request): Promise<unknown> {
   const contentType = request.headers.get('content-type') ?? '';
   if (!contentType.includes('application/json')) {
@@ -74,8 +84,24 @@ export async function readJson(request: Request): Promise<unknown> {
       details: [{ field: 'content-type', message: 'Unsupported media type' }],
     });
   }
+
+  const declared = Number(request.headers.get('content-length') ?? '0');
+  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
+    throw new AppError('VALIDATION_ERROR', 'The request body is too large.', {
+      details: [{ field: 'content-length', message: `Limit ${MAX_BODY_BYTES} bytes` }],
+    });
+  }
+
+  const raw = await request.text();
+  if (Buffer.byteLength(raw, 'utf8') > MAX_BODY_BYTES) {
+    // A chunked body carries no content-length, so the real size is checked too.
+    throw new AppError('VALIDATION_ERROR', 'The request body is too large.', {
+      details: [{ field: 'body', message: `Limit ${MAX_BODY_BYTES} bytes` }],
+    });
+  }
+
   try {
-    return await request.json();
+    return JSON.parse(raw);
   } catch {
     throw new AppError('VALIDATION_ERROR', 'The request body is not valid JSON.');
   }

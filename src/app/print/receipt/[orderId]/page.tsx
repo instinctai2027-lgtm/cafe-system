@@ -5,10 +5,22 @@ import { headers } from 'next/headers';
 import { branches, diningTables, organizations, payments, users } from '@/db/schema';
 import { requirePagePermission } from '@/server/auth/page';
 import { getOrderForActor } from '@/server/services/orders-read';
-import { formatMoney } from '@/lib/ui/format';
 import { PrintOnLoad } from './print-on-load';
 
 export const dynamic = 'force-dynamic';
+
+/**
+ * Money on the roll without the currency repeated on every line.
+ *
+ * A thermal receipt reads better with bare numbers: the currency is stated once,
+ * next to the total, instead of six times down the column.
+ */
+function money(amountMinor: number): string {
+  return new Intl.NumberFormat('en-EG', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(amountMinor / 100);
+}
 
 const METHOD_LABEL: Record<string, string> = {
   CASH: 'نقدًا',
@@ -72,8 +84,11 @@ export default async function ReceiptPage({ params }: { params: Promise<{ orderI
   const headerRows = await headers();
   const host = headerRows.get('x-forwarded-host') ?? headerRows.get('host') ?? '';
   const proto = headerRows.get('x-forwarded-proto') ?? 'https';
-  const qrTarget =
-    table?.qrToken && host ? `${proto}://${host}/order/${table.qrToken}` : null;
+  // A table receipt opens that table's own order page. A takeaway receipt has no
+  // table, so it opens the branch's public page instead - every receipt carries a
+  // code the customer can actually use.
+  const qrPath = table?.qrToken ? `/order/${table.qrToken}` : `/shop/${order.branchId}`;
+  const qrTarget = host ? `${proto}://${host}${qrPath}` : null;
   const qrDataUrl = qrTarget
     ? await QRCode.toDataURL(qrTarget, { margin: 0, width: 480, errorCorrectionLevel: 'M' })
     : null;
@@ -141,7 +156,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ orderI
                 <span className="receipt-num text-[7.5px]">×{item.quantity}</span>
               </span>
               <span className="lead" />
-              <span className="receipt-num">{formatMoney(item.lineTotalMinor, order.currency)}</span>
+              <span className="receipt-num">{money(item.lineTotalMinor)}</span>
             </div>
             {item.modifiers.length > 0 ? (
               <p className="mt-px text-[7px] opacity-75">
@@ -156,31 +171,33 @@ export default async function ReceiptPage({ params }: { params: Promise<{ orderI
       <section className="text-[8px] leading-[1.7]">
         <div className="flex justify-between">
           <span>المجموع</span>
-          <span className="receipt-num">{formatMoney(order.subtotalMinor, order.currency)}</span>
+          <span className="receipt-num">{money(order.subtotalMinor)}</span>
         </div>
         {order.discountMinor > 0 ? (
           <div className="flex justify-between">
             <span>الخصم</span>
-            <span className="receipt-num">− {formatMoney(order.discountMinor, order.currency)}</span>
+            <span className="receipt-num">− {money(order.discountMinor)}</span>
           </div>
         ) : null}
         {order.serviceChargeMinor > 0 ? (
           <div className="flex justify-between">
             <span>الخدمة</span>
-            <span className="receipt-num">{formatMoney(order.serviceChargeMinor, order.currency)}</span>
+            <span className="receipt-num">{money(order.serviceChargeMinor)}</span>
           </div>
         ) : null}
         {order.taxMinor > 0 ? (
           <div className="flex justify-between">
             <span>الضريبة</span>
-            <span className="receipt-num">{formatMoney(order.taxMinor, order.currency)}</span>
+            <span className="receipt-num">{money(order.taxMinor)}</span>
           </div>
         ) : null}
       </section>
 
       <div className="receipt-band mt-2 flex items-baseline justify-between gap-2 bg-black px-3 py-2.5 text-white">
         <span className="text-[12px] font-bold">الإجمالي</span>
-        <span className="receipt-num text-[16px] font-bold">{formatMoney(order.totalMinor, order.currency)}</span>
+        <span className="receipt-num text-[16px] font-bold">
+          {money(order.totalMinor)} <span className="text-[9px] font-bold">{order.currency}</span>
+        </span>
       </div>
 
       <div className="mt-2.5 flex justify-between gap-2 text-[8px]">
@@ -194,7 +211,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ orderI
         <div className="mt-4 text-center">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={qrDataUrl} alt="" className="mx-auto h-[34mm] w-[34mm]" />
-          <p className="mt-1.5 text-[7px]">امسح لمتابعة طلبك</p>
+          <p className="mt-1.5 text-[7px]">{table?.qrToken ? 'امسح لمتابعة طلبك' : 'امسح لقائمة الفرع'}</p>
         </div>
       ) : null}
 

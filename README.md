@@ -225,6 +225,18 @@ paid service, a persistent worker or extra infrastructure.
 
 ## 7. Known limits / hardening left
 
+- **The public routes are rate limited; the staff screens are not counted.** `POST
+  /api/public/orders` allows 10 requests per minute and `GET /api/public/menu` 120, counted per
+  client address and per QR/kiosk token, so one table cannot spend the branch's budget and a shared
+  cafe Wi-Fi does not either. The counters live in `rate_limits` because serverless instances reset
+  anything held in memory: one row per bucket, one atomic upsert per request, the row reused when
+  the window rolls over, and a sweep of rows untouched for an hour that runs only on the first hit
+  of a window. Staff screens poll every few seconds and deliberately write nothing - a counter per
+  poll would cost more Neon time than the traffic it stops. The address comes from
+  `x-vercel-forwarded-for` first (written by the platform, so a client cannot forge it), then
+  `x-real-ip`, then the last hop of `x-forwarded-for`; the first entry of that list is a client
+  claim and is never trusted. Login keeps its own failure throttle, which is a different thing: it
+  counts failures per email and address in a window and blocks the account, not the route.
 - **The audit trail has a screen** (`/admin/audit`) with the chain verdict on it, so a manager
   can check it without a terminal. The verifier is also a CLI and an endpoint.
 - **Audit tamper evidence is only as good as the database owner.** The chain plus the

@@ -1,7 +1,8 @@
 import { getDb } from '@/db';
 import { getBranchMenu } from '@/server/services/menu';
 import { resolveBranchByKioskToken, resolveTableByQrToken } from '@/server/services/table-context';
-import { jsonOk, route } from '@/server/http/api';
+import { clientIp, jsonOk, route } from '@/server/http/api';
+import { RATE_LIMITS, enforceRateLimit, publicRateLimitBucket } from '@/server/http/rate-limit';
 import { errors } from '@/server/errors';
 
 export const runtime = 'nodejs';
@@ -13,6 +14,10 @@ export const GET = route(async (request: Request) => {
   const qrToken = url.searchParams.get('qrToken');
   const kioskToken = url.searchParams.get('kioskToken');
   const db = getDb();
+
+  for (const bucket of publicRateLimitBucket('menu', clientIp(request), qrToken ?? kioskToken ?? null)) {
+    await enforceRateLimit(bucket, RATE_LIMITS.publicMenu, db);
+  }
 
   let branchId: string;
   let tenantId: string;

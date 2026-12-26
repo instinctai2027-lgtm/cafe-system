@@ -104,10 +104,42 @@ export function requireIdempotencyKey(request: Request, body?: unknown): string 
   return idempotencyKeySchema.parse(raw);
 }
 
-export function clientMeta(request: Request): { ip: string | null; userAgent: string | null } {
+/**
+ * The client's address, as far as it can be trusted.
+ *
+ * `x-forwarded-for` is a list any client can start: the first entry is a claim,
+ * not a fact, so taking it let a caller rotate the header and walk past any
+ * per-IP limit. Order of trust:
+ *   1. `x-vercel-forwarded-for` - written by the platform, overwritten on every
+ *      request, so the client cannot forge it. This is the one production uses.
+ *   2. `x-real-ip` - set by most reverse proxies.
+ *   3. The LAST entry of `x-forwarded-for` - the hop appended by the proxy in
+ *      front of us, which is the closest to the truth a bare list can offer.
+ * Behind no proxy at all every header is absent and the IP is null, which the
+ * rate limiter treats as its own shared bucket rather than as unlimited.
+ */
+export function clientIp(request: Request): string | null {
+  const platform = request.headers.get('x-vercel-forwarded-for');
+  if (platform) {
+    const first = platform.split(',')[0]?.trim();
+    if (first) return first;
+  }
+
+  const realIp = request.headers.get('x-real-ip');
+  if (realIp?.trim()) return realIp.trim();
+
   const forwarded = request.headers.get('x-forwarded-for');
-  const ip = forwarded ? (forwarded.split(',')[0]?.trim() ?? null) : request.headers.get('x-real-ip');
-  return { ip, userAgent: request.headers.get('user-agent') };
+  if (forwarded) {
+    const hops = forwarded.split(',').map((hop) => hop.trim()).filter(Boolean);
+    const last = hops[hops.length - 1];
+    if (last) return last;
+  }
+
+  return null;
+}
+
+export function clientMeta(request: Request): { ip: string | null; userAgent: string | null } {
+  return { ip: clientIp(request), userAgent: request.headers.get('user-agent') };
 }
 
 /** Wraps a handler so every thrown error becomes the same JSON error shape. */

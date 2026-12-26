@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 
@@ -85,7 +86,14 @@ export default function CustomerLoginPage() {
           >
             {busy ? t('common.loading') : t('c.sendCode')}
           </button>
-          {!branchId ? <p className="text-xs text-amber-700">{t('c.needBranch')}</p> : null}
+          {!branchId ? (
+            <p className="text-xs text-amber-700">
+              {t('c.needBranch')}{' '}
+              <Link href="/shop" className="underline">
+                {t('shop.browseCafes')}
+              </Link>
+            </p>
+          ) : null}
         </form>
       ) : (
         <form onSubmit={submitCode} className="flex flex-col gap-3">

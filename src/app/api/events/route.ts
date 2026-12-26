@@ -1,7 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 
 import { getDb } from '@/db';
-import { orders } from '@/db/schema';
+import { displayState, orders } from '@/db/schema';
 import { resolveBranchByKioskToken } from '@/server/services/table-context';
 import { requireActorFromRequest } from '@/server/auth/actor';
 import { hasPermission } from '@/server/auth/permissions';
@@ -56,7 +56,16 @@ export async function GET(request: Request): Promise<Response> {
           })
           .from(orders)
           .where(and(eq(orders.branchId, branchId)));
-        return `${rows[0]?.count ?? 0}:${rows[0]?.newest ?? ''}`;
+        // The display pointer is part of the signal: publishing the order the till
+        // is on, and clearing it when that order is done, are both changes the
+        // customer screen has to see immediately.
+        const displayRows = await db
+          .select({ orderId: displayState.orderId, updatedAt: displayState.updatedAt })
+          .from(displayState)
+          .where(eq(displayState.branchId, branchId))
+          .limit(1);
+        const display = displayRows[0];
+        return `${rows[0]?.count ?? 0}:${rows[0]?.newest ?? ''}:${display?.orderId ?? ''}:${display?.updatedAt?.toISOString() ?? ''}`;
       };
 
       try {

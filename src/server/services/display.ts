@@ -78,6 +78,26 @@ export interface DisplayOrderView {
 export interface DisplayView {
   readonly publishedAt: string | null;
   readonly order: DisplayOrderView | null;
+  /**
+   * When the screen should fall back to the welcome state on its own, if the
+   * order is finished. Null while the order is still being worked on.
+   */
+  readonly hideAfter: string | null;
+}
+
+/** An order in one of these states is finished as far as the counter is concerned. */
+const FINISHED_STATUSES = new Set(['PAID', 'SERVED', 'CANCELLED', 'VOID']);
+
+/**
+ * How long a finished order stays on the screen before it clears itself.
+ *
+ * The customer still needs to read the total and the change, so the screen does
+ * not snap away the moment the cashier takes the money; it holds for a minute and
+ * then returns to the welcome state without anyone touching it.
+ */
+function finishedHoldMs(): number {
+  const seconds = Number.parseInt(process.env.DISPLAY_HOLD_SECONDS ?? '60', 10);
+  return (Number.isFinite(seconds) && seconds >= 0 ? seconds : 60) * 1000;
 }
 
 /**
@@ -98,7 +118,7 @@ export async function getDisplayView(
     .limit(1);
 
   const pointer = state[0];
-  if (!pointer?.orderId) return { publishedAt: null, order: null };
+  if (!pointer?.orderId) return { publishedAt: null, order: null, hideAfter: null };
 
   const rows = await db
     .select({
@@ -111,6 +131,7 @@ export async function getDisplayView(
       taxMinor: orders.taxMinor,
       serviceChargeMinor: orders.serviceChargeMinor,
       totalMinor: orders.totalMinor,
+      updatedAt: orders.updatedAt,
     })
     .from(orders)
     .where(
@@ -123,7 +144,22 @@ export async function getDisplayView(
     .limit(1);
 
   const order = rows[0];
-  if (!order) return { publishedAt: null, order: null };
+  if (!order) return { publishedAt: null, order: null, hideAfter: null };
+
+  /*
+   * A finished order clears itself. Without this the screen keeps the last
+   * receipt up until somebody remembers to unpublish it, which is exactly what a
+   * customer walking up to the counter sees: a stale total that looks live.
+   */
+  let hideAfter: string | null = null;
+  if (FINISHED_STATUSES.has(order.status)) {
+    const clearsAt = new Date(order.updatedAt.getTime() + finishedHoldMs());
+    if (Date.now() >= clearsAt.getTime()) {
+      await clearDisplayPointer(db, params, pointer.orderId);
+      return { publishedAt: null, order: null, hideAfter: null };
+    }
+    hideAfter = clearsAt.toISOString();
+  }
 
   const itemRows = await db
     .select({
@@ -139,6 +175,7 @@ export async function getDisplayView(
 
   return {
     publishedAt: pointer.updatedAt.toISOString(),
+    hideAfter,
     order: {
       orderNumber: order.orderNumber,
       currency: order.currency,
@@ -157,4 +194,21 @@ export async function getDisplayView(
       })),
     },
   };
+}
+
+/**
+ * Drops the pointer to a finished order.
+ *
+ * Conditional on the pointer still being the same order, so a cashier who
+ * published the next order in the meantime does not lose it to this cleanup.
+ */
+async function clearDisplayPointer(
+  db: Db,
+  params: { branchId: string },
+  orderId: string,
+): Promise<void> {
+  await db
+    .update(displayState)
+    .set({ orderId: null, updatedAt: new Date() })
+    .where(and(eq(displayState.branchId, params.branchId), eq(displayState.orderId, orderId)));
 }

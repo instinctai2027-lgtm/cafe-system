@@ -6,7 +6,7 @@ import { createBranch, listBranchesForActor, updateBranchSettings } from '@/serv
 import { listAuditLog } from '@/server/services/audit-read';
 import { AppError } from '@/server/errors';
 import { actorFor, closeDb, db, seed } from '../helpers/db';
-import type { SessionActor } from '@/server/auth/actor';
+import type { SessionActor } from '@/server/auth/session';
 
 /**
  * An owner of the demo organisation. The seed has no owner user (the real one is

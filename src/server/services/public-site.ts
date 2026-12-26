@@ -81,6 +81,49 @@ export async function listPublicBranches(db: Db, tenantId: string): Promise<Publ
 }
 
 /**
+ * Every cafe on this site, each with its branches.
+ *
+ * The public front door lists what a visitor can actually walk into, so it reads
+ * the same tables as the branch page: active organisations, active branches. Only
+ * public fields leave here - a name, a slug, an address - and never a tenant id
+ * from the request.
+ */
+export interface PublicCafe {
+  readonly id: string;
+  readonly name: string;
+  readonly slug: string;
+  readonly branches: PublicBranch[];
+}
+
+export async function listPublicCafes(db: Db): Promise<PublicCafe[]> {
+  const organizations_ = await db
+    .select({ id: organizations.id, name: organizations.name, slug: organizations.slug })
+    .from(organizations)
+    .where(eq(organizations.isActive, true))
+    .orderBy(asc(organizations.name));
+
+  if (organizations_.length === 0) return [];
+
+  const branchRows = await db
+    .select({
+      tenantId: branches.tenantId,
+      id: branches.id,
+      name: branches.name,
+      address: branches.address,
+      isActive: branches.isActive,
+    })
+    .from(branches)
+    .orderBy(desc(branches.isActive), asc(branches.name));
+
+  return organizations_.map((organization) => ({
+    ...organization,
+    branches: branchRows
+      .filter((branch) => branch.tenantId === organization.id)
+      .map(({ id, name, address, isActive }) => ({ id, name, address, isActive })),
+  }));
+}
+
+/**
  * Orders that are ready to be collected, for the pickup screen.
  *
  * Only the order number, the branch and how long it has been waiting: a screen

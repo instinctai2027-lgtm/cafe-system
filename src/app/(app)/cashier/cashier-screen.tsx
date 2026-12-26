@@ -92,14 +92,15 @@ export function CashierScreen({
   // The display only ever reads it back through a branch-scoped query.
   const publishedRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!selectedId || publishedRef.current === selectedId) return;
+    // No button: whatever this till is working on is what the customer sees, and
+    // an empty panel puts the screen back to its welcome state. A failure here is
+    // silent because the display must never block the till.
+    if (publishedRef.current === selectedId) return;
     publishedRef.current = selectedId;
     void apiFetch('/api/display/publish', {
       method: 'POST',
       body: JSON.stringify({ branchId, orderId: selectedId }),
-    }).catch(() => {
-      // The display is a convenience; a failure must never block the till.
-    });
+    }).catch(() => {});
   }, [selectedId, branchId]);
 
   useEffect(() => {

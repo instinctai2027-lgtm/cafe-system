@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { getDb } from '@/db';
 import { getBranchMenu } from '@/server/services/menu';
 import { resolveTableByQrToken } from '@/server/services/table-context';
@@ -21,6 +22,13 @@ export default async function TableOrderPage({ params }: { params: Promise<{ tok
       <main className="mx-auto max-w-md px-6 py-16 text-center">
         <h1 className="text-lg font-semibold">{translate(locale, 'public.invalidTable')}</h1>
         <p className="mt-2 text-sm text-neutral-500">{translate(locale, 'public.askStaff')}</p>
+        {/* A dead code should not be a dead end: the customer can still browse. */}
+        <Link
+          href="/shop"
+          className="mt-5 inline-flex rounded-xl border border-neutral-300 px-4 py-2.5 text-sm font-medium"
+        >
+          {translate(locale, 'shop.browseCafes')}
+        </Link>
       </main>
     );
   }

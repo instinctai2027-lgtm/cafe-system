@@ -52,6 +52,12 @@ export default async function ShopBranchPage({ params }: { params: Promise<{ bra
       <main className="mx-auto max-w-md px-6 py-16 text-center">
         <h1 className="text-lg font-semibold">{t('shop.closed')}</h1>
         <p className="mt-2 text-sm text-neutral-500">{t('shop.closedBody')}</p>
+        <Link
+          href="/shop"
+          className="mt-5 inline-flex rounded-xl border border-neutral-300 px-4 py-2.5 text-sm font-medium"
+        >
+          {t('shop.browseCafes')}
+        </Link>
       </main>
     );
   }

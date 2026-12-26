@@ -161,6 +161,8 @@ export function PersonControls({
   currentRole,
   currentBranchId,
   canCreateOwner,
+  walletNumber,
+  instapayHandle,
 }: {
   locale: Locale;
   userId: string;
@@ -169,6 +171,8 @@ export function PersonControls({
   currentRole: string;
   currentBranchId: string;
   canCreateOwner: boolean;
+  walletNumber: string | null;
+  instapayHandle: string | null;
 }) {
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const router = useRouter();
@@ -177,6 +181,8 @@ export function PersonControls({
   const [branchId, setBranchId] = useState(currentBranchId);
   const [newPassword, setNewPassword] = useState('');
   const [newPin, setNewPin] = useState('');
+  const [wallet, setWallet] = useState(walletNumber ?? '');
+  const [instapay, setInstapay] = useState(instapayHandle ?? '');
   const [notice, setNotice] = useState<string | null>(null);
 
   return (
@@ -286,6 +292,43 @@ export function PersonControls({
       >
         {isActive ? t('users.deactivate') : t('users.activate')}
       </button>
+      </div>
+      <div className="flex items-center gap-1">
+        <input
+          value={wallet}
+          onChange={(event) => setWallet(event.target.value)}
+          placeholder={t('users.walletNumber')}
+          dir="ltr"
+          inputMode="tel"
+          className="w-32 rounded-md border border-neutral-300 px-1.5 py-1 text-[11px]"
+        />
+        <input
+          value={instapay}
+          onChange={(event) => setInstapay(event.target.value)}
+          placeholder={t('users.instapayHandle')}
+          dir="ltr"
+          className="w-32 rounded-md border border-neutral-300 px-1.5 py-1 text-[11px]"
+        />
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() =>
+            startTransition(async () => {
+              setNotice(
+                await send(
+                  `/api/admin/people/${userId}`,
+                  'PATCH',
+                  { walletNumber: wallet || null, instapayHandle: instapay || null },
+                  t,
+                ),
+              );
+              router.refresh();
+            })
+          }
+          className="rounded-md border border-neutral-300 px-2 py-1 text-[11px] disabled:opacity-50"
+        >
+          {t('users.saveCollection')}
+        </button>
       </div>
       {notice ? <span className="text-[11px] text-red-700">{notice}</span> : null}
     </div>

@@ -169,6 +169,13 @@
       "when": 1798311743088,
       "tag": "0023_spicy_tenebrous",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798313050667,
+      "tag": "0024_curvy_hawkeye",
+      "breakpoints": true
     }
   ]
 }

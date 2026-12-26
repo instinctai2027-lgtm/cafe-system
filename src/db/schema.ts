@@ -1015,6 +1015,14 @@ export const displayState = pgTable(
      * them. Cash and card keep the order on screen.
      */
     paymentMode: text('payment_mode'),
+    /**
+     * What the till has rung up so far, before an order exists.
+     *
+     * The customer should see the items appear as they are added, but an order is
+     * only created when it is sent. This is that in-between state: a list of names
+     * and amounts, no customer, no order id.
+     */
+    draft: jsonb('draft'),
     updatedByUserId: uuid('updated_by_user_id'),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

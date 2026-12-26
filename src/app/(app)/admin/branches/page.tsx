@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { and, eq } from 'drizzle-orm';
 import { getDb } from '@/db';
-import { branches as branchesTable } from '@/db/schema';
+import { branches as branchesTable, organizations } from '@/db/schema';
 import { requirePagePermission } from '@/server/auth/page';
 import { resolveTenantScope } from '@/server/auth/actor';
 import { getLocale } from '@/lib/i18n/server';
@@ -9,6 +9,7 @@ import { translate } from '@/lib/i18n/dictionary';
 import { BranchSettings, CreateBranchForm } from './branch-admin';
 import { BrandLogo } from './brand-logo';
 import { TablesAdmin } from './tables-admin';
+import { CafeName } from './cafe-name';
 import { listTables } from '@/server/services/tables';
 import { getBrandLogo } from '@/server/services/brand';
 
@@ -21,6 +22,12 @@ export default async function BranchesPage() {
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const tenantId = resolveTenantScope(actor, actor.tenantId);
   const logo = await getBrandLogo(db, tenantId);
+  const orgRows = await db
+    .select({ name: organizations.name })
+    .from(organizations)
+    .where(eq(organizations.id, tenantId))
+    .limit(1);
+  const orgName = orgRows[0]?.name ?? '';
   const rows = await db
     .select()
     .from(branchesTable)
@@ -44,6 +51,7 @@ export default async function BranchesPage() {
         </Link>
       </header>
 
+      <CafeName initial={orgName} />
       <BrandLogo initial={logo} />
       <CreateBranchForm locale={locale} />
 

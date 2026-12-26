@@ -25,6 +25,9 @@ export interface UserDirectoryRow {
   readonly roles: { code: string; branchName: string | null; branchId: string | null }[];
   readonly branches: string[];
   readonly branchIds: string[];
+  /** Where this person's e-wallet and InstaPay money goes. */
+  readonly walletNumber: string | null;
+  readonly instapayHandle: string | null;
 }
 
 export async function listUserDirectory(
@@ -48,6 +51,8 @@ async function loadListUserDirectory(
       fullName: users.fullName,
       isActive: users.isActive,
       isPlatformAdmin: users.isPlatformAdmin,
+      walletNumber: users.walletNumber,
+      instapayHandle: users.instapayHandle,
     })
     .from(users)
     .where(
@@ -379,5 +384,54 @@ export async function resetPersonSecret(
     });
 
     return { userId: params.userId, changed };
+  });
+}
+
+/**
+ * Where this person's e-wallet and InstaPay money should go.
+ *
+ * The money reaches the cashier who took the order, not the branch, so these are
+ * the details the customer display shows while that cashier takes the payment.
+ * Changing them is recorded with the before and after, because a wrong number
+ * sends a customer's money to the wrong place.
+ */
+export async function setPaymentDetails(
+  db: Database,
+  params: {
+    actor: SessionActor;
+    userId: string;
+    walletNumber?: string | null;
+    instapayHandle?: string | null;
+  },
+): Promise<{ userId: string }> {
+  assertCan(params.actor, 'admin:manage');
+  const tenantId = resolveTenantScope(params.actor, params.actor.tenantId);
+
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .select({ id: users.id, walletNumber: users.walletNumber, instapayHandle: users.instapayHandle })
+      .from(users)
+      .where(and(eq(users.id, params.userId), eq(users.tenantId, tenantId)))
+      .limit(1);
+    const person = rows[0];
+    if (!person) throw errors.notFound('Person not found.');
+
+    const patch: Partial<typeof users.$inferInsert> = { updatedAt: new Date() };
+    if (params.walletNumber !== undefined) patch.walletNumber = params.walletNumber?.trim() || null;
+    if (params.instapayHandle !== undefined) patch.instapayHandle = params.instapayHandle?.trim() || null;
+
+    await tx.update(users).set(patch).where(eq(users.id, params.userId));
+
+    await writeAuditLog(tx, {
+      tenantId,
+      actorUserId: params.actor.userId,
+      actorRole: params.actor.roles.map((role) => role.code).join(','),
+      action: 'user.payment_details_updated',
+      entityType: 'user',
+      entityId: params.userId,
+      before: { walletNumber: person.walletNumber, instapayHandle: person.instapayHandle },
+      after: patch,
+    });
+    return { userId: params.userId };
   });
 }

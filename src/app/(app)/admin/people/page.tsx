@@ -97,6 +97,8 @@ export default async function PeoplePage({
                   currentRole={person.roles[0]?.code ?? 'WAITER'}
                   currentBranchId={person.roles[0]?.branchId ?? person.branchIds[0] ?? ''}
                   canCreateOwner={canCreateOwner}
+                  walletNumber={person.walletNumber ?? null}
+                  instapayHandle={person.instapayHandle ?? null}
                 />
               )}
             </li>

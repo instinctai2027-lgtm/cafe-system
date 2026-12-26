@@ -1,6 +1,11 @@
 import { getDb } from '@/db';
 import { requireActorFromRequest } from '@/server/auth/actor';
-import { resetPersonSecret, setPersonActive, setPersonRole } from '@/server/services/users-admin';
+import {
+  resetPersonSecret,
+  setPaymentDetails,
+  setPersonActive,
+  setPersonRole,
+} from '@/server/services/users-admin';
 import { jsonOk, parseBody, readJson, route } from '@/server/http/api';
 import { z } from 'zod';
 
@@ -14,6 +19,8 @@ const schema = z
     isActive: z.boolean().optional(),
     password: z.string().min(10).optional(),
     pin: z.string().regex(/^\d{4,6}$/).nullable().optional(),
+    walletNumber: z.string().max(40).nullable().optional(),
+    instapayHandle: z.string().max(80).nullable().optional(),
   })
   .strict();
 
@@ -28,6 +35,14 @@ export const PATCH = route(async (request: Request, context: { params: Promise<{
   }
   if (input.roleCode) {
     await setPersonRole(db, { actor, userId, roleCode: input.roleCode, branchId: input.branchId ?? null });
+  }
+  if (input.walletNumber !== undefined || input.instapayHandle !== undefined) {
+    await setPaymentDetails(db, {
+      actor,
+      userId,
+      walletNumber: input.walletNumber,
+      instapayHandle: input.instapayHandle,
+    });
   }
   if (input.password !== undefined || input.pin !== undefined) {
     await resetPersonSecret(db, { actor, userId, password: input.password, pin: input.pin });

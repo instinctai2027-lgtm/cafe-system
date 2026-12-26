@@ -36,7 +36,6 @@ export function CustomerBar({
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
-  const [newPhone, setNewPhone] = useState('');
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -70,12 +69,13 @@ export function CustomerBar({
     try {
       const data = await apiFetch<{ customer: CustomerSummary }>('/api/customers', {
         method: 'POST',
-        body: JSON.stringify({ name: newName.trim(), phone: newPhone.trim() }),
+        // The number was typed above and is what the search ran on: the person
+        // adding the customer writes the name only, never the number twice.
+        body: JSON.stringify({ name: newName.trim(), phone: query.trim() }),
       });
       onChange(data.customer);
       setCreating(false);
       setNewName('');
-      setNewPhone('');
       setQuery('');
     } catch (caught) {
       setError(errorMessage(caught, t, 'customer.createFailed'));
@@ -116,9 +116,13 @@ export function CustomerBar({
           onChange={(event) => setQuery(event.target.value)}
           placeholder={t('customer.findHint')}
           dir="ltr"
+          inputMode="tel"
           autoComplete="off"
-          className="rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+          className="rounded-lg border border-neutral-300 px-3 py-3 text-xl font-semibold tracking-wider tabular-nums"
         />
+        <span className="self-start text-[10px] text-neutral-400">
+          {t('customer.digits', { count: query.replace(/\D/g, '').length })}
+        </span>
       </label>
 
       {error ? <p className="text-xs text-red-700">{error}</p> : null}
@@ -160,20 +164,9 @@ export function CustomerBar({
               className="rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
             />
           </label>
-          <label className="flex flex-1 flex-col gap-1 text-xs">
-            <span className="text-neutral-500">{t('customer.phone')}</span>
-            <input
-              value={newPhone}
-              onChange={(event) => setNewPhone(event.target.value)}
-              placeholder="0101 234 5678"
-              dir="ltr"
-              inputMode="tel"
-              className="rounded-md border border-neutral-300 px-2 py-1.5 text-sm"
-            />
-          </label>
           <button
             type="button"
-            disabled={busy || newName.trim().length < 2 || newPhone.trim().length < 6}
+            disabled={busy || newName.trim().length < 2 || query.replace(/\D/g, '').length < 6}
             onClick={() => void create()}
             className="rounded-md bg-neutral-900 px-3 py-2 text-xs font-medium text-white disabled:opacity-50"
           >

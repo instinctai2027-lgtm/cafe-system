@@ -70,8 +70,33 @@ export function PosScreen({
   const [method, setMethod] = useState<Method | null>(null);
   const [code, setCode] = useState('');
   const [usePoints, setUsePoints] = useState(false);
-  const [draft, setDraft] = useState({ lineCount: 0, totalMinor: 0 });
+  const [draft, setDraft] = useState<{
+    lineCount: number;
+    totalMinor: number;
+    items: { name: string; quantity: number; unitMinor: number; lineTotalMinor: number }[];
+  }>({ lineCount: 0, totalMinor: 0, items: [] });
   const [notice, setNotice] = useState<{ tone: 'ok' | 'warn' | 'error'; text: string } | null>(null);
+  // Bumped after a paid order so the customer field remounts empty and the next
+  // person's number can be typed straight away.
+  const [resetKey, setResetKey] = useState(0);
+
+  // Whatever is in the cart goes to the customer's screen straight away, so the
+  // person at the counter watches their order being rung up.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void apiFetch('/api/display/draft', {
+        method: 'POST',
+        body: JSON.stringify({
+          branchId,
+          draft:
+            draft.lineCount === 0
+              ? null
+              : { items: draft.items, subtotalMinor: draft.totalMinor },
+        }),
+      }).catch(() => {});
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [branchId, draft]);
 
   // A finished sale leaves the till clean: no customer, no method, no code.
   useEffect(() => {
@@ -151,8 +176,11 @@ export function PosScreen({
       }),
     });
 
+    // The customer walks away with paper: the receipt opens and prints itself.
+    window.open(`/print/receipt/${created.order.id}`, '_blank', 'width=420,height=640');
     setNotice({ tone: 'ok', text: t('cashier.orderPaid', { number: created.order.orderNumber }) });
     resetPanel();
+    setResetKey((current) => current + 1);
     router.refresh();
     return { status: 'sent' as const, message: t('cashier.orderPaid', { number: created.order.orderNumber }) };
   }
@@ -236,7 +264,7 @@ export function PosScreen({
           onDraftChange={setDraft}
           panelTop={
             <div className="flex flex-col gap-3 border-b border-neutral-100 pb-3">
-              <CustomerBar value={customer} onChange={setCustomer} />
+              <CustomerBar key={resetKey} value={customer} onChange={setCustomer} />
 
               <div>
                 <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-neutral-500">

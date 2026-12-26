@@ -130,7 +130,11 @@ interface ComposerProps {
    */
   panelTop?: ReactNode;
   /** Fires whenever the cart changes, so the panel can price what it is paying for. */
-  onDraftChange?: (draft: { lineCount: number; totalMinor: number }) => void;
+  onDraftChange?: (draft: {
+    lineCount: number;
+    totalMinor: number;
+    items: { name: string; quantity: number; unitMinor: number; lineTotalMinor: number }[];
+  }) => void;
 }
 
 export function OrderComposer({
@@ -180,7 +184,16 @@ export function OrderComposer({
   const totalMinor = subtotalMinor + serviceChargeMinor + taxMinor;
 
   useEffect(() => {
-    onDraftChange?.({ lineCount: cart.length, totalMinor });
+    onDraftChange?.({
+      lineCount: cart.length,
+      totalMinor,
+      items: cart.map((line) => ({
+        name: line.product.name,
+        quantity: line.quantity,
+        unitMinor: line.unitPriceMinor + line.modifiersTotalMinor,
+        lineTotalMinor: (line.unitPriceMinor + line.modifiersTotalMinor) * line.quantity,
+      })),
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cart, totalMinor]);
 

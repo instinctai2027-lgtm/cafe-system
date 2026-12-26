@@ -1,7 +1,7 @@
 import { and, asc, desc, eq } from 'drizzle-orm';
 
 import type { Db } from '@/db';
-import { displayState, orderItems, orders, users } from '@/db/schema';
+import { branches, displayState, orderItems, orders, organizations, users } from '@/db/schema';
 import { assertBranchAccess } from '@/server/auth/actor';
 import { requirePermission } from '@/server/auth/permissions';
 import type { SessionActor } from '@/server/auth/session';
@@ -65,6 +65,48 @@ export async function publishDisplayOrder(
     });
 }
 
+export interface DisplayDraft {
+  readonly items: { name: string; quantity: number; unitMinor: number; lineTotalMinor: number }[];
+  readonly subtotalMinor: number;
+}
+
+/**
+ * The till's running list, shown while the order is still being built.
+ *
+ * Nothing here identifies a customer and no order exists yet; it is what the
+ * person at the counter is buying, so they can watch it being rung up.
+ */
+export async function publishDisplayDraft(
+  db: Db,
+  params: { actor: SessionActor; branchId: string; draft: DisplayDraft | null },
+): Promise<void> {
+  requirePermission(params.actor, 'order:read', params.branchId);
+  const tenantId = params.actor.tenantId ?? '';
+  assertBranchAccess(params.actor, tenantId, params.branchId);
+
+  const draft = params.draft
+    ? {
+        items: params.draft.items.slice(0, 60),
+        subtotalMinor: params.draft.subtotalMinor,
+      }
+    : null;
+
+  await db
+    .insert(displayState)
+    .values({
+      tenantId,
+      branchId: params.branchId,
+      userId: params.actor.userId,
+      orderId: null,
+      draft,
+      updatedByUserId: params.actor.userId,
+    })
+    .onConflictDoUpdate({
+      target: displayState.userId,
+      set: { draft, orderId: null, paymentMode: null, updatedByUserId: params.actor.userId, updatedAt: new Date() },
+    });
+}
+
 export interface DisplayOrderView {
   readonly orderNumber: number;
   readonly currency: string;
@@ -85,6 +127,10 @@ export interface DisplayOrderView {
 
 export interface DisplayView {
   readonly publishedAt: string | null;
+  /** The cafe's own name, which is what the screen leads with. */
+  readonly cafeName: string;
+  readonly branchName: string;
+  readonly cashierName: string | null;
   readonly order: DisplayOrderView | null;
   /**
    * Set when the cashier is taking an e-wallet or InstaPay payment: the screen
@@ -96,6 +142,34 @@ export interface DisplayView {
    * order is finished. Null while the order is still being worked on.
    */
   readonly hideAfter: string | null;
+  /** What the till is ringing up right now, before the order is sent. */
+  readonly draft: DisplayDraft | null;
+}
+
+/**
+ * The names the screen shows: the cafe first, then the branch, and the cashier
+ * whose till this screen belongs to at the bottom.
+ */
+async function loadIdentity(
+  db: Db,
+  params: { tenantId: string; branchId: string; userId: string },
+): Promise<{ cafeName: string; branchName: string; cashierName: string | null }> {
+  const rows = await db
+    .select({ cafeName: organizations.name, branchName: branches.name })
+    .from(branches)
+    .innerJoin(organizations, eq(organizations.id, branches.tenantId))
+    .where(and(eq(branches.id, params.branchId), eq(branches.tenantId, params.tenantId)))
+    .limit(1);
+  const cashier = await db
+    .select({ fullName: users.fullName })
+    .from(users)
+    .where(eq(users.id, params.userId))
+    .limit(1);
+  return {
+    cafeName: rows[0]?.cafeName ?? rows[0]?.branchName ?? '',
+    branchName: rows[0]?.branchName ?? '',
+    cashierName: cashier[0]?.fullName ?? null,
+  };
 }
 
 /** The payment the till is waiting for, when it needs the customer's phone. */
@@ -135,13 +209,24 @@ export async function getDisplayView(
       updatedAt: displayState.updatedAt,
       userId: displayState.userId,
       paymentMode: displayState.paymentMode,
+      draft: displayState.draft,
     })
     .from(displayState)
     .where(and(eq(displayState.branchId, params.branchId), eq(displayState.userId, params.userId)))
     .limit(1);
 
+  const identity = await loadIdentity(db, params);
   const pointer = state[0];
-  if (!pointer?.orderId) return { publishedAt: null, order: null, hideAfter: null, payment: null };
+  if (!pointer?.orderId) {
+    return {
+      ...identity,
+      publishedAt: pointer?.updatedAt ? pointer.updatedAt.toISOString() : null,
+      order: null,
+      hideAfter: null,
+      payment: null,
+      draft: (pointer?.draft as DisplayDraft | null) ?? null,
+    };
+  }
 
   const rows = await db
     .select({
@@ -167,7 +252,7 @@ export async function getDisplayView(
     .limit(1);
 
   const order = rows[0];
-  if (!order) return { publishedAt: null, order: null, hideAfter: null, payment: null };
+  if (!order) return { ...identity, publishedAt: null, order: null, hideAfter: null, payment: null, draft: null };
 
   /*
    * A finished order clears itself. Without this the screen keeps the last
@@ -179,7 +264,7 @@ export async function getDisplayView(
     const clearsAt = new Date(order.updatedAt.getTime() + finishedHoldMs());
     if (Date.now() >= clearsAt.getTime()) {
       await clearDisplayPointer(db, params, pointer.orderId, pointer.userId);
-      return { publishedAt: null, order: null, hideAfter: null, payment: null };
+      return { ...identity, publishedAt: null, order: null, hideAfter: null, payment: null, draft: null };
     }
     hideAfter = clearsAt.toISOString();
   }
@@ -214,8 +299,10 @@ export async function getDisplayView(
   }
 
   return {
+    ...identity,
     publishedAt: pointer.updatedAt.toISOString(),
     hideAfter,
+    draft: null,
     payment,
     order: {
       orderNumber: order.orderNumber,

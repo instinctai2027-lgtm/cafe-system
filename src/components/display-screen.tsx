@@ -20,8 +20,15 @@ interface DisplayOrder {
 
 interface DisplayView {
   publishedAt: string | null;
+  cafeName?: string;
+  branchName?: string;
+  cashierName?: string | null;
   order: DisplayOrder | null;
   hideAfter?: string | null;
+  draft?: {
+    items: { name: string; quantity: number; unitMinor: number; lineTotalMinor: number }[];
+    subtotalMinor: number;
+  } | null;
   payment?: {
     mode: 'EWALLET' | 'INSTAPAY';
     walletNumber: string | null;
@@ -45,12 +52,14 @@ export function DisplayScreen({
   displayToken,
   branchName,
   cashierName,
+  cafeName,
   initial,
 }: {
   branchId: string;
   displayToken: string;
   branchName: string;
   cashierName?: string;
+  cafeName?: string;
   initial: DisplayView;
 }) {
   const { t } = useI18n();
@@ -97,14 +106,45 @@ export function DisplayScreen({
   }, [branchId, displayToken]);
 
   if (!view.order) {
+    // The till is ringing items up: show them as they land, so the customer sees
+    // the order being built instead of a blank welcome screen.
+    if (view.draft && view.draft.items.length > 0) {
+      return (
+        <main className="flex min-h-dvh flex-col gap-6 bg-neutral-950 p-10 text-white">
+          <header className="border-b border-neutral-800 pb-4 text-center">
+            <h1 className="text-3xl font-semibold">{view.cafeName || cafeName || branchName}</h1>
+            <p className="text-sm text-neutral-500">{view.branchName || branchName}</p>
+          </header>
+          <ul className="flex flex-1 flex-col gap-3">
+            {view.draft.items.map((item, index) => (
+              <li key={index} className="flex items-start justify-between gap-4 border-b border-neutral-900 pb-2">
+                <p className="text-2xl font-medium">
+                  {item.quantity} × {item.name}
+                </p>
+                <p className="text-2xl font-semibold">{formatMoney(item.lineTotalMinor, 'EGP')}</p>
+              </li>
+            ))}
+          </ul>
+          <footer className="flex flex-col items-center gap-1 text-sm text-neutral-600">
+            <p className="text-xs text-neutral-600">
+              {view.branchName || branchName} · {view.cashierName || cashierName || ''}
+            </p>
+          </footer>
+        </main>
+      );
+    }
+
     return (
       <main className="relative flex min-h-dvh flex-col items-center justify-center gap-3 bg-neutral-950 p-10 text-center text-white">
         <div className="absolute end-4 top-4 text-neutral-600">
           <FullscreenToggle />
         </div>
-        <h1 className="text-4xl font-semibold">{branchName}</h1>
-        {cashierName ? <p className="text-lg text-neutral-500">{cashierName}</p> : null}
+        <h1 className="text-5xl font-semibold">{view.cafeName || cafeName || branchName}</h1>
+        <p className="text-2xl text-neutral-500">{view.branchName || branchName}</p>
         <p className="text-xl text-neutral-400">{t('display.welcome')}</p>
+        <p className="mt-8 text-sm text-neutral-600">
+          {view.branchName || branchName} · {view.cashierName || cashierName || ''}
+        </p>
       </main>
     );
   }
@@ -148,13 +188,29 @@ export function DisplayScreen({
     );
   }
 
+  if (order.status === 'PAID' || order.status === 'SERVED') {
+    return (
+      <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-neutral-950 p-10 text-center text-white">
+        <h1 className="text-6xl font-bold">{t('display.thanks')}</h1>
+        <p className="text-3xl text-emerald-400">{t('display.paid')}</p>
+        <p className="text-xl text-neutral-400">{t('display.thanksLine')}</p>
+        <p className="mt-8 text-sm text-neutral-600">
+          {view.branchName || branchName} · {view.cashierName || cashierName || ''}
+        </p>
+      </main>
+    );
+  }
+
   return (
     <main className="flex min-h-dvh flex-col gap-6 bg-neutral-950 p-10 text-white">
       <header className="flex items-baseline justify-between gap-4 border-b border-neutral-800 pb-4">
         <div className="text-neutral-600">
           <FullscreenToggle />
         </div>
-        <h1 className="text-3xl font-semibold">{branchName}</h1>
+        <div className="text-center">
+          <h1 className="text-3xl font-semibold">{view.cafeName || cafeName || branchName}</h1>
+          <p className="text-sm text-neutral-500">{view.branchName || branchName}</p>
+        </div>
         <p className="text-2xl text-neutral-400">
           <bdi>#{order.orderNumber}</bdi>
         </p>
@@ -194,10 +250,15 @@ export function DisplayScreen({
         </div>
       </section>
 
-      <footer className="flex justify-center gap-6 text-sm text-neutral-500">
-        <span>{t('display.payCash')}</span>
-        <span>{t('display.payCard')}</span>
-        <span>{t('display.payWallet')}</span>
+      <footer className="flex flex-col items-center gap-1 text-sm text-neutral-600">
+        <div className="flex justify-center gap-6">
+          <span>{t('display.payCash')}</span>
+          <span>{t('display.payCard')}</span>
+          <span>{t('display.payWallet')}</span>
+        </div>
+        <p className="text-xs text-neutral-600">
+          {view.branchName || branchName} · {view.cashierName || cashierName || ''}
+        </p>
       </footer>
     </main>
   );

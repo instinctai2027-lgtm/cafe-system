@@ -1,0 +1,1 @@
+ALTER TABLE "display_state" ADD COLUMN "draft" jsonb;

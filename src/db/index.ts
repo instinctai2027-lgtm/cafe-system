@@ -1,4 +1,6 @@
 import { drizzle as drizzleNode } from 'drizzle-orm/node-postgres';
+import { drizzle as drizzlePglite } from 'drizzle-orm/pglite';
+import { PGlite } from '@electric-sql/pglite';
 import { drizzle as drizzleNeon } from 'drizzle-orm/neon-serverless';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import { Pool as NodePgPool } from 'pg';
@@ -18,7 +20,11 @@ import { requireEnv } from '@/lib/load-env';
  *   which is what `SELECT ... FOR UPDATE` and `UPDATE ... WHERE quantity >= x`
  *   require. Use the pooled (`-pooler`) host so serverless invocations reuse
  *   connections instead of opening one each.
- * - **node-postgres** for local development, self-hosting and the test suite.
+ * - **node-postgres** for local development and the test suite.
+ * - **PGlite** for the cafe's own machine: a real Postgres compiled to WebAssembly,
+ *   embedded in this process. There is no database service to install, no port to
+ *   open and nothing to restart, which is what "works with the internet unplugged"
+ *   needs. Same schema, same migrations, same SQL.
  *
  * Both produce a Drizzle `PgDatabase`, which is the type every service accepts,
  * so no service has to know which driver is in play.
@@ -40,7 +46,7 @@ export interface Db {
   execute: Database['execute'];
 }
 
-export type DriverName = 'neon' | 'pg';
+export type DriverName = 'neon' | 'pg' | 'pglite';
 
 export interface DbHandle {
   readonly db: Database;
@@ -50,11 +56,29 @@ export interface DbHandle {
 
 export function detectDriver(url: string): DriverName {
   const configured = process.env.DATABASE_DRIVER?.trim().toLowerCase();
-  if (configured === 'neon' || configured === 'pg') return configured;
+  if (configured === 'neon' || configured === 'pg' || configured === 'pglite') return configured;
+  // A local install sets PGLITE_DIR and nothing else; the URL is then unused.
+  if (process.env.PGLITE_DIR?.trim()) return 'pglite';
+  if (url.startsWith('pglite:')) return 'pglite';
   return /neon\.tech|neon\.build/i.test(url) ? 'neon' : 'pg';
 }
 
 export function createDbHandle(url: string, driver: DriverName = detectDriver(url)): DbHandle {
+  if (driver === 'pglite') {
+    // One writer, one process: the till, the kitchen and the display all talk to
+    // this same embedded database through the same Next.js server.
+    const dataDir = process.env.PGLITE_DIR?.trim() || url.replace(/^pglite:/, '');
+    const client = new PGlite(dataDir);
+    const db = drizzlePglite({ client, schema }) as unknown as Database;
+    return {
+      db,
+      driver,
+      close: async () => {
+        await client.close();
+      },
+    };
+  }
+
   if (driver === 'neon') {
     // Node 22 ships a global WebSocket; on older runtimes the `ws` package must
     // be provided here instead.

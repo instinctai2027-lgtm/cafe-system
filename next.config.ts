@@ -19,7 +19,9 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // `pg` is a native-ish package used only on the Node runtime for local/self-hosted
   // Postgres. Keeping it external stops Next from trying to bundle it.
-  serverExternalPackages: ['pg'],
+  // `@electric-sql/pglite` ships a WebAssembly build and resolves its own files at
+  // runtime; bundling it breaks those paths, so it stays external like `pg`.
+  serverExternalPackages: ['pg', '@electric-sql/pglite'],
   images: {
     // Menu images can come from local files under /public or from hosts the tenant
     // configures. The hosts are never hardcoded: set MENU_IMAGE_HOSTS to a

@@ -15,3 +15,6 @@ next-env.d.ts
 
 # Local backups (contain real data)
 backups/
+
+# The cafe machine's own database lives here.
+/data/

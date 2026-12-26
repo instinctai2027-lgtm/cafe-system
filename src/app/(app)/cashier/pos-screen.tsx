@@ -498,10 +498,13 @@ export function PosScreen({
               {cashSummary ? (
                 <span className="text-[11px] text-neutral-500">
                   {t('cashier.cashBreakdown', {
-                    sales: formatMoney(cashSummary.cashSalesMinor, currency),
-                    deposits: formatMoney(cashSummary.depositsMinor, currency),
-                    expenses: formatMoney(cashSummary.expensesMinor, currency),
-                    withdrawals: formatMoney(cashSummary.withdrawalsMinor, currency),
+                    // Each amount is isolated left to right: inside an Arabic
+                    // sentence the bidi algorithm otherwise puts the currency
+                    // before the number and the line reads backwards.
+                    sales: `\u2066${formatMoney(cashSummary.cashSalesMinor, currency)}\u2069`,
+                    deposits: `\u2066${formatMoney(cashSummary.depositsMinor, currency)}\u2069`,
+                    expenses: `\u2066${formatMoney(cashSummary.expensesMinor, currency)}\u2069`,
+                    withdrawals: `\u2066${formatMoney(cashSummary.withdrawalsMinor, currency)}\u2069`,
                   })}
                 </span>
               ) : null}

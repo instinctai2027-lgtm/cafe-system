@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
 import { apiFetch } from '@/lib/ui/api';
@@ -10,6 +11,8 @@ import { useI18n } from '@/lib/i18n/client';
 interface Entry {
   kind: 'display' | 'table' | 'kiosk';
   id: string;
+  /** Which branch this code belongs to, so printing can be scoped to it. */
+  branchId?: string;
   label: string;
   detail: string;
   url: string;
@@ -83,6 +86,15 @@ export function ScreensAdmin({ branches }: { branches: BranchScreens[] }) {
           >
             {t('screens.copy')}
           </button>
+          {entry.kind === 'table' ? (
+            <Link
+              href={`/print/tables?branch=${entry.branchId}&table=${entry.id}`}
+              target="_blank"
+              className="rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-medium"
+            >
+              {t('screens.printOne')}
+            </Link>
+          ) : null}
           <button
             type="button"
             disabled={pending}
@@ -122,8 +134,21 @@ export function ScreensAdmin({ branches }: { branches: BranchScreens[] }) {
           ) : null}
 
           <div className="flex flex-col gap-2">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">{t('screens.tables')}</h3>
-            <ul className="grid gap-2 lg:grid-cols-2">{branch.tables.map(card)}</ul>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">{t('screens.tables')}</h3>
+              {branch.tables.length > 0 ? (
+                <Link
+                  href={`/print/tables?branch=${branch.branchId}`}
+                  target="_blank"
+                  className="rounded-lg border border-neutral-900 bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white"
+                >
+                  {t('screens.printTables')}
+                </Link>
+              ) : null}
+            </div>
+            <ul className="grid gap-2 lg:grid-cols-2">
+              {branch.tables.map((entry) => card({ ...entry, branchId: branch.branchId }))}
+            </ul>
           </div>
         </section>
       ))}

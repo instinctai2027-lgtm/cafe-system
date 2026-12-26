@@ -1,6 +1,7 @@
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Db } from '@/db';
 import { alertState, auditLogs, errorEvents, healthSamples, orders, outboxEvents, webhookEndpoints } from '@/db/schema';
+import { countSystemEvents } from '@/server/services/audit';
 
 /**
  * Health checks.
@@ -159,24 +160,65 @@ async function checkOutbox(db: Db): Promise<HealthCheck> {
  * appended tail here.
  */
 async function checkAuditChain(db: Db): Promise<HealthCheck> {
-  const rows = await db
-    .select({ id: auditLogs.id, prevHash: auditLogs.prevHash, entryHash: auditLogs.entryHash })
+  // The newest entry, then the entry immediately before it *in the same chain*.
+  // The chain is per organisation (and one for platform actions), so comparing
+  // the newest row against whatever row happens to precede it globally would
+  // call a healthy log broken the moment two organisations both write.
+  const newestRows = await db
+    .select({ tenantId: auditLogs.tenantId, id: auditLogs.id, prevHash: auditLogs.prevHash, entryHash: auditLogs.entryHash, createdAt: auditLogs.createdAt })
     .from(auditLogs)
     .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id))
-    .limit(2);
-  if (rows.length < 2) {
-    return { key: 'auditChain', status: 'ok', value: 0, unit: 'count', detail: 'The audit chain is too short to link yet.' };
+    .limit(1);
+  const newest = newestRows[0];
+  if (!newest) {
+    return { key: 'auditChain', status: 'ok', value: 0, unit: 'count', detail: 'The audit chain is empty.' };
   }
-  const [newest, previous] = rows as [typeof rows[0], typeof rows[0]];
+
+  const previousRows = await db
+    .select({ entryHash: auditLogs.entryHash })
+    .from(auditLogs)
+    .where(
+      newest.tenantId
+        ? and(eq(auditLogs.tenantId, newest.tenantId), sql`${auditLogs.createdAt} < ${newest.createdAt}`)
+        : and(isNull(auditLogs.tenantId), sql`${auditLogs.createdAt} < ${newest.createdAt}`),
+    )
+    .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id))
+    .limit(1);
+  const previous = previousRows[0];
+
+  if (!previous) {
+    return {
+      key: 'auditChain',
+      status: 'ok',
+      value: 1,
+      unit: 'count',
+      detail: 'The newest audit entry starts its chain.',
+    };
+  }
+
   const linked = newest.prevHash === previous.entryHash;
+  if (!linked) {
+    return {
+      key: 'auditChain',
+      status: 'fail',
+      value: 0,
+      unit: 'count',
+      detail: 'The newest audit entry does not chain from the one before it in its own log; the log may have been rewritten.',
+    };
+  }
+
+  // A documented system event is not a fault: it is the log saying that a change
+  // was made outside the application on purpose.
+  const systemEvents = await countSystemEvents(db, newest.tenantId);
   return {
     key: 'auditChain',
-    status: linked ? 'ok' : 'fail',
-    value: linked ? 1 : 0,
+    status: 'ok',
+    value: 1,
     unit: 'count',
-    detail: linked
-      ? 'The newest audit entry chains from the one before it.'
-      : 'The newest audit entry does not chain from the one before it; the log may have been rewritten.',
+    detail:
+      systemEvents > 0
+        ? `The newest audit entry chains from the one before it. ${systemEvents} documented change(s) were made outside the application and recorded as system events.`
+        : 'The newest audit entry chains from the one before it.',
   };
 }
 

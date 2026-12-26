@@ -225,6 +225,16 @@ paid service, a persistent worker or extra infrastructure.
 
 ## 7. Known limits / hardening left
 
+- **Changes made straight in the database are recorded, not hidden.** The audit log is append-only
+  and hash-chained, so history is never rewritten to cover a direct insert. Instead
+  `writeSystemEvent` appends an entry (actor null, role SYSTEM, action
+  `system.out_of_band_change`) that names what was added and why, and
+  `scripts/record-system-events.ts` records the three rows that were added by hand on 2026-12-26: the
+  OWNER role row, the owner account and the verification customer. The health check now compares the
+  newest entry with the entry before it **in its own organisation's chain** - it used to compare
+  against whatever row happened to precede it globally, which called a healthy log broken as soon as
+  two organisations both wrote - and it reports documented system events as information, not as a
+  fault. A real break (a predecessor hash that does not match) is still a failure.
 - **The customer site has its own accounts, separate from staff accounts.** A customer signs in
   with an Egyptian mobile number and a six-digit code sent on WhatsApp through the cafe's Evolution
   bridge. The code is stored as a hash, expires in five minutes, is consumed once, and stops after

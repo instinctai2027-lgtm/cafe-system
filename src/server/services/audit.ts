@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { Db } from '@/db';
 import { auditLogs } from '@/db/schema';
 
@@ -156,4 +156,49 @@ export async function writeAuditLog(db: Db, entry: AuditEntry): Promise<void> {
     prevHash,
     entryHash: hashAuditEntry(fields),
   });
+}
+
+/**
+ * A documented change made outside the application.
+ *
+ * Some changes are made straight in the database - a role row, an account, a
+ * verification customer - and the audit log must say so rather than look like it
+ * missed them. A system event is an ordinary entry in the same chain, written by
+ * nobody (actor null, role SYSTEM), naming what was added and why. Old rows are
+ * never edited and no hash is recomputed: the chain grows forward from its true
+ * head, which is the only honest way to record a change that already happened.
+ */
+export interface SystemEvent {
+  readonly tenantId: string | null;
+  readonly entityType: string;
+  readonly entityId: string;
+  readonly note: string;
+  readonly metadata?: Record<string, unknown> | null;
+}
+
+export const SYSTEM_EVENT_ACTION = 'system.out_of_band_change';
+
+export async function writeSystemEvent(db: Db, event: SystemEvent): Promise<void> {
+  await writeAuditLog(db, {
+    tenantId: event.tenantId,
+    actorUserId: null,
+    actorRole: 'SYSTEM',
+    action: SYSTEM_EVENT_ACTION,
+    entityType: event.entityType,
+    entityId: event.entityId,
+    metadata: { note: event.note, ...(event.metadata ?? {}) },
+  });
+}
+
+/** How many system events the log carries for a chain; used by the health report. */
+export async function countSystemEvents(db: Db, tenantId: string | null): Promise<number> {
+  const rows = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(auditLogs)
+    .where(
+      tenantId
+        ? and(eq(auditLogs.tenantId, tenantId), eq(auditLogs.action, SYSTEM_EVENT_ACTION))
+        : and(isNull(auditLogs.tenantId), eq(auditLogs.action, SYSTEM_EVENT_ACTION)),
+    );
+  return rows[0]?.count ?? 0;
 }

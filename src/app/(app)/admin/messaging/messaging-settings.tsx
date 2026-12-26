@@ -16,6 +16,26 @@ import type { MessagingSettingsView } from '@/server/messaging/channel';
  * never show it. The test button sends one real message to a number on the test
  * list, so the bridge can be proven without a customer waiting for a password.
  */
+/**
+ * The provider's reason, said in words.
+ *
+ * A raw code like `evolution_timeout` tells a cafe manager nothing; the sentence
+ * tells them to check that the computer is on.
+ */
+const REASON_KEYS: Record<string, Parameters<typeof translate>[1]> = {
+  whatsapp_not_configured: 'messaging.reason.notConfigured',
+  whatsapp_incomplete: 'messaging.reason.incomplete',
+  dry_run: 'messaging.reason.dryRun',
+  evolution_timeout: 'messaging.reason.timeout',
+  evolution_unreachable: 'messaging.reason.unreachable',
+  evolution_http: 'messaging.reason.http',
+};
+
+function reasonText(reason: string, t: (key: Parameters<typeof translate>[1]) => string): string {
+  const key = REASON_KEYS[reason] ?? REASON_KEYS[reason.split(':')[0]] ?? REASON_KEYS[reason.split('_')[0]];
+  return key ? t(key) : t('messaging.reason.unknown');
+}
+
 export function MessagingSettings({ locale, settings }: { locale: Locale; settings: MessagingSettingsView }) {
   const t = (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
     translate(locale, key, params);
@@ -171,7 +191,7 @@ export function MessagingSettings({ locale, settings }: { locale: Locale; settin
                     (outcome?.outcome === 'SENT'
                       ? t('messaging.testSent')
                       : t('messaging.testSkipped', {
-                          reason: outcome?.reason ?? 'unknown',
+                          reason: reasonText(outcome?.reason ?? 'unknown', t),
                         })),
                 );
               })

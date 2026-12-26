@@ -21,7 +21,9 @@ const NAV = [
   { href: '/cashier', key: 'nav.cashier' as const, permission: 'order:pay' as const },
   { href: '/admin', key: 'nav.admin' as const, permission: 'menu:manage' as const },
   { href: '/admin/discount-codes', key: 'nav.codes' as const, permission: 'admin:manage' as const },
+  { href: '/admin/orders', key: 'nav.orders' as const, permission: 'order:read' as const },
   { href: '/admin/refunds', key: 'nav.refunds' as const, permission: 'order:refund' as const },
+  { href: '/admin/shifts', key: 'nav.shifts' as const, permission: 'report:read' as const },
   { href: '/reports', key: 'nav.reports' as const, permission: 'report:read' as const },
   { href: '/admin/messaging', key: 'nav.messaging' as const, permission: 'admin:manage' as const },
 ];

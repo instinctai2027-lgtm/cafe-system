@@ -2,7 +2,7 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 import type { Database, Db } from '@/db';
 import { branches, payments, shiftCashMovements, shifts } from '@/db/schema';
 import type { Shift } from '@/db/schema';
-import { assertBranchAccess, assertCan, resolveTenantScope } from '@/server/auth/actor';
+import { assertBranchAccess, assertCan, can, resolveTenantScope } from '@/server/auth/actor';
 import type { SessionActor } from '@/server/auth/session';
 import { errors } from '@/server/errors';
 import type { CashMovementInput } from '@/server/validation/payments';
@@ -134,6 +134,27 @@ export async function listCashMovements(
  * counts the drawer, the till says what should be in it, and the difference is
  * the fact the manager signs off.
  */
+/**
+ * Whether this person may see what the drawer should hold.
+ *
+ * The cashier counting the drawer must not be told the number: a count that can
+ * be copied proves nothing, and the whole point of counting is that the person
+ * handling the cash does not know the answer first. Managers and owners hold
+ * `report:read` and see it; everyone else sees only the movements they recorded.
+ */
+export function canSeeDrawerTotals(actor: SessionActor, branchId: string): boolean {
+  return can(actor, 'report:read', branchId);
+}
+
+/** The branch a shift belongs to, after checking the caller may touch it. */
+export async function shiftBranchId(
+  db: Db,
+  params: { actor: SessionActor; shiftId: string },
+): Promise<string> {
+  const { shift } = await loadShift(db, params.actor, params.shiftId);
+  return shift.branchId;
+}
+
 export async function getShiftCashSummary(
   db: Db,
   params: { actor: SessionActor; shiftId: string },

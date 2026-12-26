@@ -66,6 +66,7 @@ export function PosScreen({
   onlineOrders,
   shiftId,
   canDiscount,
+  canSeeDrawerTotals,
   pointValueMinor,
   maxRedeemBp,
 }: {
@@ -79,6 +80,8 @@ export function PosScreen({
   onlineOrders: PosOrderLine[];
   shiftId: string | null;
   canDiscount: boolean;
+  /** Managers and owners may see what the drawer should hold; the counter may not. */
+  canSeeDrawerTotals: boolean;
   pointValueMinor: number;
   maxRedeemBp: number;
 }) {
@@ -491,23 +494,31 @@ export function PosScreen({
               <span className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
                 {t('cashier.drawer')}
               </span>
-              <span>
-                {t('cashier.expectedNow')}:{' '}
-                <bdi className="font-semibold">{formatMoney(cashSummary?.expectedCashMinor ?? 0, currency)}</bdi>
-              </span>
-              {cashSummary ? (
-                <span className="text-[11px] text-neutral-500">
-                  {t('cashier.cashBreakdown', {
-                    // Each amount is isolated left to right: inside an Arabic
-                    // sentence the bidi algorithm otherwise puts the currency
-                    // before the number and the line reads backwards.
-                    sales: `\u2066${formatMoney(cashSummary.cashSalesMinor, currency)}\u2069`,
-                    deposits: `\u2066${formatMoney(cashSummary.depositsMinor, currency)}\u2069`,
-                    expenses: `\u2066${formatMoney(cashSummary.expensesMinor, currency)}\u2069`,
-                    withdrawals: `\u2066${formatMoney(cashSummary.withdrawalsMinor, currency)}\u2069`,
-                  })}
-                </span>
-              ) : null}
+              {canSeeDrawerTotals ? (
+                <>
+                  <span>
+                    {t('cashier.expectedNow')}:{' '}
+                    <bdi className="font-semibold">{formatMoney(cashSummary?.expectedCashMinor ?? 0, currency)}</bdi>
+                  </span>
+                  {cashSummary ? (
+                    <span className="text-[11px] text-neutral-500">
+                      {t('cashier.cashBreakdown', {
+                        // Each amount is isolated left to right: inside an Arabic
+                        // sentence the bidi algorithm otherwise puts the currency
+                        // before the number and the line reads backwards.
+                        sales: `\u2066${formatMoney(cashSummary.cashSalesMinor, currency)}\u2069`,
+                        deposits: `\u2066${formatMoney(cashSummary.depositsMinor, currency)}\u2069`,
+                        expenses: `\u2066${formatMoney(cashSummary.expensesMinor, currency)}\u2069`,
+                        withdrawals: `\u2066${formatMoney(cashSummary.withdrawalsMinor, currency)}\u2069`,
+                      })}
+                    </span>
+                  ) : null}
+                </>
+              ) : (
+                // The counter records movements and counts the drawer without
+                // being told the answer first.
+                <span className="text-[11px] text-neutral-500">{t('cashier.countBlindHint')}</span>
+              )}
             </div>
             <button
               type="button"
@@ -624,15 +635,19 @@ export function PosScreen({
             {t('cashier.zReport')}
           </p>
           <div className="flex flex-wrap gap-4">
-            <span>
-              {t('cashier.expectedCash')}: <bdi>{formatMoney(zReport.expectedCashMinor, currency)}</bdi>
-            </span>
+            {canSeeDrawerTotals ? (
+              <span>
+                {t('cashier.expectedCash')}: <bdi>{formatMoney(zReport.expectedCashMinor, currency)}</bdi>
+              </span>
+            ) : null}
             <span>
               {t('cashier.countedCash')}: <bdi>{formatMoney(zReport.countedCashMinor, currency)}</bdi>
             </span>
-            <span className={zReport.varianceMinor === 0 ? 'text-emerald-700' : 'text-red-700'}>
-              {t('cashier.variance')}: <bdi>{formatMoney(zReport.varianceMinor, currency)}</bdi>
-            </span>
+            {canSeeDrawerTotals ? (
+              <span className={zReport.varianceMinor === 0 ? 'text-emerald-700' : 'text-red-700'}>
+                {t('cashier.variance')}: <bdi>{formatMoney(zReport.varianceMinor, currency)}</bdi>
+              </span>
+            ) : null}
           </div>
         </div>
       ) : null}

@@ -498,21 +498,23 @@ export function PosScreen({
           ) : (
             <ul className="divide-y divide-neutral-100 text-xs">
               {movements.map((movement) => (
-                <li key={movement.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1">
-                  <span className="text-neutral-500">
-                    {new Date(movement.createdAt).toLocaleTimeString(undefined, {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
+                <li key={movement.id} className="flex items-baseline justify-between gap-3 py-1.5">
+                  <span>
+                    <span className="font-medium">
+                      {movement.kind === 'EXPENSE'
+                        ? t('cashier.movementExpense')
+                        : movement.kind === 'WITHDRAWAL'
+                          ? t('cashier.movementWithdrawal')
+                          : t('cashier.movementDeposit')}
+                    </span>
+                    <span className="text-neutral-600"> · {movement.reason}</span>
+                    <span className="ms-2 text-[10px] text-neutral-400">
+                      {new Date(movement.createdAt).toLocaleTimeString('en-GB', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
                   </span>
-                  <span className="font-medium">
-                    {movement.kind === 'EXPENSE'
-                      ? t('cashier.movementExpense')
-                      : movement.kind === 'WITHDRAWAL'
-                        ? t('cashier.movementWithdrawal')
-                        : t('cashier.movementDeposit')}
-                  </span>
-                  <span className="text-neutral-600">{movement.reason}</span>
                   <bdi className={movement.kind === 'DEPOSIT' ? 'text-green-700' : 'text-red-700'}>
                     {movement.kind === 'DEPOSIT' ? '+' : '−'}
                     {formatMoney(movement.amountMinor, currency)}

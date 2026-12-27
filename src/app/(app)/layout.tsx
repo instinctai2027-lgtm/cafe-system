@@ -11,6 +11,8 @@ import { translate } from '@/lib/i18n/dictionary';
 import { roleLabel } from '@/lib/i18n/roles';
 import { HealthBanner } from '@/components/health-banner';
 import { ManagerCalls } from '@/components/manager-calls';
+import { AppNav, type NavGroup } from '@/components/app-nav';
+import { AppRail } from '@/components/app-rail';
 import { countOpenCalls } from '@/server/services/manager-calls';
 
 export const dynamic = 'force-dynamic';
@@ -36,6 +38,18 @@ const NAV = [
   { href: '/admin/public-link', key: 'nav.publicLink' as const, permission: 'admin:manage' as const },
 ];
 
+/**
+ * The order a working day is read in: the floor first, then what it sells, then
+ * the money it took, then the numbers, then the setup nobody touches daily.
+ */
+const NAV_GROUPS: { key: string; hrefs: string[] }[] = [
+  { key: 'operations', hrefs: ['/waiter', '/kitchen', '/cashier'] },
+  { key: 'menu', hrefs: ['/admin', '/admin/recipes', '/admin/inventory', '/admin/stocktake', '/admin/waste'] },
+  { key: 'money', hrefs: ['/admin/shifts', '/admin/expenses', '/admin/refunds', '/admin/discount-codes'] },
+  { key: 'reports', hrefs: ['/admin/dashboard', '/admin/orders', '/admin/alerts', '/reports'] },
+  { key: 'settings', hrefs: ['/admin/messaging', '/admin/public-link'] },
+];
+
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const actor = await requirePageActor();
   // An account whose password was chosen by somebody else stays on the
@@ -46,6 +60,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (actor.isPlatformAdmin && !actor.tenantId) redirect('/select-organization');
   const locale = await getLocale();
   const items = NAV.filter((item) => hasPermission(actor, item.permission));
+  const navGroups: NavGroup[] = NAV_GROUPS.map((group) => ({
+    key: group.key,
+    label: translate(locale, `nav.group.${group.key}` as Parameters<typeof translate>[1]),
+    items: group.hrefs
+      .map((href) => items.find((item) => item.href === href))
+      .filter((item): item is (typeof items)[number] => Boolean(item))
+      .map((item) => ({ href: item.href, label: translate(locale, item.key) })),
+  })).filter((group) => group.items.length > 0);
   const permissionCount = permissionsFor(actor.roles).size;
   // The call button needs a branch: a tenant-wide role uses the first branch it
   // covers, which is the one whose floor they are standing on.
@@ -55,28 +77,22 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const logo = actor.tenantId ? await getBrandLogo(getDb(), actor.tenantId) : null;
 
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div className="flex min-h-dvh">
+      <AppRail groups={navGroups} />
+      <div className="flex min-w-0 flex-1 flex-col">
       <header data-app-chrome className="sticky top-0 z-10 border-b border-neutral-200 bg-white/90 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
-          <Link href="/" className="flex items-center gap-2 text-sm font-semibold tracking-tight">
+        <div className="mx-auto flex max-w-6xl items-center gap-x-4 px-4 py-2.5">
+          <Link href="/" className="flex shrink-0 items-center gap-2 text-sm font-semibold tracking-tight">
             {logo ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src="/api/brand/logo" alt="" className="h-7 w-7 object-contain" />
             ) : null}
             {translate(locale, 'app.name')}
           </Link>
-          <nav className="flex flex-1 flex-wrap items-center gap-1">
-            {items.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                className="rounded-md px-3 py-1.5 text-sm font-medium text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900"
-              >
-                {translate(locale, item.key)}
-              </Link>
-            ))}
-          </nav>
-          <div className="relative flex items-center gap-2 text-sm text-neutral-500">
+          <div className="md:hidden">
+            <AppNav groups={navGroups} />
+          </div>
+          <div className="relative flex shrink-0 items-center gap-2 text-sm text-neutral-500">
             {callBranchId ? (
               <ManagerCalls
                 branchId={callBranchId}
@@ -105,6 +121,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           minute: '2-digit',
         })}
       </footer>
+      </div>
     </div>
   );
 }

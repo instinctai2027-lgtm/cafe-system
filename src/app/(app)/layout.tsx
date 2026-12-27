@@ -36,6 +36,7 @@ const NAV = [
   { href: '/reports', key: 'nav.reports' as const, permission: 'report:read' as const },
   { href: '/admin/messaging', key: 'nav.messaging' as const, permission: 'admin:manage' as const },
   { href: '/admin/public-link', key: 'nav.publicLink' as const, permission: 'admin:manage' as const },
+  { href: '/admin/database', key: 'nav.database' as const, permission: 'admin:manage' as const },
 ];
 
 /**
@@ -47,7 +48,7 @@ const NAV_GROUPS: { key: string; hrefs: string[] }[] = [
   { key: 'menu', hrefs: ['/admin', '/admin/recipes', '/admin/inventory', '/admin/stocktake', '/admin/waste'] },
   { key: 'money', hrefs: ['/admin/shifts', '/admin/expenses', '/admin/refunds', '/admin/discount-codes'] },
   { key: 'reports', hrefs: ['/admin/dashboard', '/admin/orders', '/admin/alerts', '/reports'] },
-  { key: 'settings', hrefs: ['/admin/messaging', '/admin/public-link'] },
+  { key: 'settings', hrefs: ['/admin/messaging', '/admin/public-link', '/admin/database'] },
 ];
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {

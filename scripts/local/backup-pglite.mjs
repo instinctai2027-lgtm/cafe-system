@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { loadEnv } from './env.mjs';
 
@@ -48,6 +48,7 @@ try {
   console.error(`Could not copy ${dataDir}: ${error instanceof Error ? error.message : error}`);
   process.exit(1);
 }
+writeFileSync(resolve(outDir, 'last-run.json'), JSON.stringify({ at: new Date().toISOString(), ok: true, file }, null, 2));
 console.log(`backup written: ${file} (${Math.round(statSync(file).size / 1024)} KB)`);
 
 const usb = process.env.BACKUP_USB?.trim();

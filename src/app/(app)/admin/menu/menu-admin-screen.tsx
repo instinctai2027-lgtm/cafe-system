@@ -280,7 +280,7 @@ export function MenuAdmin({ sections, currency }: { sections: MenuSection[]; cur
 
       <section className="rounded-xl border border-neutral-200 bg-white">
         <ul className="divide-y divide-neutral-100">
-          {sections.map((section) => (
+          {sections.map((section, index) => (
             <li key={section.id} className="px-3 py-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 {editingSection?.id === section.id ? (

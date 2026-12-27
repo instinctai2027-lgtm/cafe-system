@@ -22,9 +22,9 @@ const nextConfig: NextConfig = {
   // ships that folder instead of the whole dependency tree.
   output: 'standalone',
   serverExternalPackages: ['pg'],
-  // Types and lint are checked by `npx tsc --noEmit` and eslint on their own; running
-  // them again inside the build only doubles the wait on a slow machine.
-  typescript: { ignoreBuildErrors: true },
+  // Lint is checked on its own; types are not skipped: a build that ignores a
+  // type error ships a screen that throws at runtime, which is exactly how the
+  // menu screen once shipped with an undefined `index`.
   eslint: { ignoreDuringBuilds: true },
   images: {
     // Menu images can come from local files under /public or from hosts the tenant

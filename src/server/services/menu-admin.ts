@@ -195,7 +195,7 @@ export async function deleteCategory(
       .select({ id: products.id })
       .from(products)
       .where(and(eq(products.tenantId, tenantId), eq(products.categoryId, params.categoryId)));
-    throw errors.conflict(
+    throw errors.sectionNotEmpty(
       `This section still holds ${count.length} item(s). Move them to another section, or delete them, then delete the section.`,
       [{ field: 'items', message: String(count.length) }],
     );

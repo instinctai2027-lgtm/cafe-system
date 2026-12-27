@@ -14,6 +14,8 @@ export const ERROR_CODES = [
   'NOT_FOUND',
   'VALIDATION_ERROR',
   'CONFLICT',
+  'SECTION_NOT_EMPTY',
+  'SECTION_EXISTS',
   'IDEMPOTENCY_KEY_REUSED',
   'INVALID_TRANSITION',
   'VERSION_CONFLICT',
@@ -136,6 +138,11 @@ export const errors = {
   validation: (message: string, details?: ErrorDetail[]) =>
     new AppError('VALIDATION_ERROR', message, { details }),
   conflict: (message: string, details?: ErrorDetail[]) => new AppError('CONFLICT', message, { details }),
+  /** A menu section that still holds items: the screen says how many. */
+  sectionNotEmpty: (message: string, details?: ErrorDetail[]) =>
+    new AppError('SECTION_NOT_EMPTY', message, { details }),
+  /** Two sections with the same name in one cafe. */
+  sectionExists: (message: string) => new AppError('SECTION_EXISTS', message),
   databaseUnavailable: (cause?: unknown) =>
     new AppError('DATABASE_UNAVAILABLE', 'The database did not answer in time. Try again in a moment.', {
       cause,

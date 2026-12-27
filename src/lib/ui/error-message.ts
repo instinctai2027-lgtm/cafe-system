@@ -27,6 +27,8 @@ export const ERROR_KEY_BY_CODE: Readonly<Record<string, MessageKey>> = {
   CUSTOMER_PHONE_INVALID: 'error.customerPhoneInvalid',
   CUSTOMER_NAME_INVALID: 'error.customerNameInvalid',
   CONFLICT: 'error.conflict',
+  SECTION_NOT_EMPTY: 'error.sectionNotEmpty',
+  SECTION_EXISTS: 'error.sectionExists',
   VERSION_CONFLICT: 'error.versionConflict',
   VALIDATION_ERROR: 'error.validation',
   NOT_FOUND: 'error.notFound',

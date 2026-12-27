@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 
 import type { Database } from '@/db';
 import { categories, products } from '@/db/schema';
@@ -32,6 +32,20 @@ export async function createCategory(
   if (name.length < 2) throw errors.validation('The section needs a name.');
 
   return db.transaction(async (tx) => {
+    // A second section with the same name is a mistake, not a server failure: it
+    // is caught here so the screen can say so in the reader's language.
+    const clash = await tx
+      .select({ id: categories.id })
+      .from(categories)
+      .where(
+        and(
+          eq(categories.tenantId, tenantId),
+          sql`lower(btrim(${categories.name})) = lower(btrim(${name}))`,
+        ),
+      )
+      .limit(1);
+    if (clash.length > 0) throw errors.sectionExists('A section with this name already exists.');
+
     const rows = await tx
       .insert(categories)
       .values({

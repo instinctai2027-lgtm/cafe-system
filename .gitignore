@@ -19,3 +19,6 @@ backups/
 # The cafe machine's own database lives here.
 /data/
 /backups/
+
+# Vercel link file: local only, never part of the code
+.vercel/

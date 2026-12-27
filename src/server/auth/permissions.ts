@@ -30,6 +30,9 @@ export type Permission =
   | 'menu:manage'
   | 'inventory:read'
   | 'inventory:adjust'
+  /** Recording money spent, and reading the profitability report that uses it. */
+  | 'expense:read'
+  | 'expense:manage'
   | 'shift:open'
   | 'shift:close'
   | 'report:read'
@@ -64,6 +67,8 @@ export const ROLE_PERMISSIONS: Readonly<Record<RoleCode, readonly Permission[]>>
     'order:void',
     'menu:manage',
     'inventory:adjust',
+    'expense:read',
+    'expense:manage',
     'audit:read',
     'admin:manage',
     'branch:rates',
@@ -81,6 +86,8 @@ export const ROLE_PERMISSIONS: Readonly<Record<RoleCode, readonly Permission[]>>
     'order:void',
     'menu:manage',
     'inventory:adjust',
+    'expense:read',
+    'expense:manage',
     'audit:read',
     'admin:manage',
     'branch:rates',
@@ -90,6 +97,8 @@ export const ROLE_PERMISSIONS: Readonly<Record<RoleCode, readonly Permission[]>>
     'order:void',
     'menu:manage',
     'inventory:adjust',
+    'expense:read',
+    'expense:manage',
     'audit:read',
     'admin:manage',
     'customer:create',

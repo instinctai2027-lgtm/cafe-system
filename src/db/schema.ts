@@ -1984,3 +1984,57 @@ export const alertState = pgTable('alert_state', {
 export type HealthSample = typeof healthSamples.$inferSelect;
 export type ErrorEvent = typeof errorEvents.$inferSelect;
 export type AlertState = typeof alertState.$inferSelect;
+
+/**
+ * Where the money went, as opposed to where it came in.
+ *
+ * A drawer expense (a delivery paid from the till) is already a cash movement on the
+ * shift, because it changes what the cashier should have in the drawer. This table is
+ * the wider record: rent, salaries, utilities, purchases paid by card or transfer, and
+ * the owner's own drawings, which are not an operating cost at all and must not be
+ * counted as one.
+ */
+export const expenseCategoryEnum = pgEnum('expense_category', [
+  'OPERATING',
+  'PURCHASES',
+  'SALARIES',
+  'RENT',
+  'UTILITIES',
+  'MAINTENANCE',
+  'MARKETING',
+  'OTHER',
+]);
+
+export const expenses = pgTable(
+  'expenses',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    tenantId: uuid('tenant_id').notNull(),
+    branchId: uuid('branch_id').notNull(),
+    category: expenseCategoryEnum('category').notNull(),
+    description: text('description').notNull(),
+    /** Minor units: 1250.50 EGP -> 125050. Never negative. */
+    amountMinor: integer('amount_minor').notNull(),
+    currency: char('currency', { length: 3 }).notNull(),
+    spentAt: timestamp('spent_at', { withTimezone: true }).notNull(),
+    /** cash, card, transfer, wallet - free text, the till does not police it. */
+    paidVia: text('paid_via'),
+    receiptRef: text('receipt_ref'),
+    /** A drawing is money the owner took out, not a cost of running the cafe. */
+    isOwnerDraw: boolean('is_owner_draw').notNull().default(false),
+    createdByUserId: uuid('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('expenses_branch_spent_idx').on(t.tenantId, t.branchId, t.spentAt),
+    foreignKey({
+      name: 'expenses_branch_fk',
+      columns: [t.tenantId, t.branchId],
+      foreignColumns: [branches.tenantId, branches.id],
+    }).onDelete('cascade'),
+    check('expenses_amount_positive', sql`${t.amountMinor} > 0`),
+  ],
+);
+
+export type Expense = typeof expenses.$inferSelect;
+export type NewExpense = typeof expenses.$inferInsert;

@@ -1,4 +1,5 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
+import { isSettled } from '@/server/services/settled';
 import type { Database, Db } from '@/db';
 import { branches, payments, shiftCashMovements, shifts } from '@/db/schema';
 import type { Shift } from '@/db/schema';
@@ -173,7 +174,7 @@ export async function getShiftCashSummary(
         eq(payments.tenantId, tenantId),
         eq(payments.shiftId, shift.id),
         eq(payments.method, 'CASH'),
-        eq(payments.status, 'COMPLETED'),
+        isSettled(),
       ),
     );
 

@@ -1,4 +1,5 @@
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { isSettled } from '@/server/services/settled';
 import type { Database, Db } from '@/db';
 import { withTransaction } from '@/db';
 import { branches, orders, payments, shifts, walletTransactions, wallets } from '@/db/schema';
@@ -50,6 +51,11 @@ export async function recordPayment(
       .where(and(eq(payments.tenantId, tenantId), eq(payments.idempotencyKey, params.idempotencyKey)))
       .limit(1);
     if (existing[0]) {
+      const same =
+        existing[0].orderId === order.id &&
+        existing[0].amountMinor === params.input.amountMinor &&
+        existing[0].method === params.input.method;
+      if (!same) throw errors.idempotencyReuse();
       const view = await loadOrderView(tx, tenantId, order.id);
       return {
         payment: existing[0],
@@ -67,7 +73,7 @@ export async function recordPayment(
         paid: sql<number>`coalesce(sum(case when ${payments.refundOfPaymentId} is null then ${payments.amountMinor} else -${payments.amountMinor} end), 0)::int`,
       })
       .from(payments)
-      .where(and(eq(payments.tenantId, tenantId), eq(payments.orderId, order.id), eq(payments.status, 'COMPLETED')));
+      .where(and(eq(payments.tenantId, tenantId), eq(payments.orderId, order.id), isSettled()));
     const paidMinor = paidRow[0]?.paid ?? 0;
     const remaining = order.totalMinor - paidMinor;
 
@@ -298,6 +304,7 @@ export async function refundPayment(
     actor: SessionActor;
     paymentId: string;
     input: RefundPaymentInput;
+    idempotencyKey?: string | null;
     meta?: { ip?: string | null; userAgent?: string | null };
   },
 ): Promise<{ payment: Payment; refundedMinor: number }> {
@@ -312,6 +319,25 @@ export async function refundPayment(
 
     if (original.refundOfPaymentId) {
       throw errors.conflict('A refund cannot itself be refunded.');
+    }
+
+    // A retried request answers with the refund it already made. The original row
+    // is locked above, so two identical requests cannot both get past this.
+    const key = params.idempotencyKey ? `refund:${original.id}:${params.idempotencyKey}` : null;
+    if (key) {
+      const prior = await tx
+        .select()
+        .from(payments)
+        .where(and(eq(payments.tenantId, tenantId), eq(payments.idempotencyKey, key)))
+        .limit(1);
+      if (prior[0]) {
+        if (prior[0].amountMinor !== params.input.amountMinor) throw errors.idempotencyReuse();
+        const total = await tx
+          .select({ refunded: sql<number>`coalesce(sum(${payments.amountMinor}), 0)::int` })
+          .from(payments)
+          .where(and(eq(payments.tenantId, tenantId), eq(payments.refundOfPaymentId, original.id), eq(payments.status, 'COMPLETED')));
+        return { payment: prior[0], refundedMinor: total[0]?.refunded ?? 0 };
+      }
     }
 
     const refundedRow = await tx
@@ -339,17 +365,57 @@ export async function refundPayment(
     });
 
     const now = new Date();
+    const shiftId = await refundShift(tx, {
+      tenantId,
+      branchId: original.branchId,
+      originalShiftId: original.shiftId,
+      actorUserId: params.actor.userId,
+    });
+
+    // Money taken from a customer's wallet goes back to that wallet.
+    if (original.method === 'WALLET') {
+      const orderRow = await tx
+        .select({ customerId: orders.customerId, orderNumber: orders.orderNumber })
+        .from(orders)
+        .where(and(eq(orders.id, original.orderId), eq(orders.tenantId, tenantId)))
+        .limit(1);
+      const customerId = orderRow[0]?.customerId;
+      const walletRows = customerId
+        ? await tx
+            .select({ id: wallets.id, balanceMinor: wallets.balanceMinor })
+            .from(wallets)
+            .where(and(eq(wallets.tenantId, tenantId), eq(wallets.customerId, customerId)))
+            .for('update')
+            .limit(1)
+        : [];
+      const wallet = walletRows[0];
+      if (!customerId || !wallet) throw errors.conflict('The wallet this was paid from was not found.');
+      const next = wallet.balanceMinor + params.input.amountMinor;
+      await tx.update(wallets).set({ balanceMinor: next, updatedAt: now }).where(eq(wallets.id, wallet.id));
+      await tx.insert(walletTransactions).values({
+        tenantId,
+        walletId: wallet.id,
+        customerId,
+        kind: 'REFUND',
+        amountMinor: params.input.amountMinor,
+        balanceAfterMinor: next,
+        orderId: original.orderId,
+        note: `Refund, order #${orderRow[0]?.orderNumber}`,
+        createdByUserId: params.actor.userId,
+      });
+    }
+
     const insertedRows = await tx
       .insert(payments)
       .values({
         tenantId,
         branchId: original.branchId,
         orderId: original.orderId,
-        shiftId: original.shiftId,
+        shiftId,
         method: original.method,
         status: 'COMPLETED',
         amountMinor: params.input.amountMinor,
-        idempotencyKey: `refund:${original.id}:${newId()}`,
+        idempotencyKey: key ?? `refund:${original.id}:${newId()}`,
         refundOfPaymentId: original.id,
         createdByUserId: params.actor.userId,
         createdAt: now,
@@ -395,12 +461,32 @@ export async function refundPayment(
   });
 }
 
+/**
+ * The drawer a refund leaves: the sale's own shift while it is still open,
+ * otherwise the one open now. A closed shift's figures are already frozen.
+ */
+async function refundShift(
+  db: Db,
+  params: { tenantId: string; branchId: string; originalShiftId: string | null; actorUserId: string },
+): Promise<string | null> {
+  const open = await db
+    .select({ id: shifts.id, cashierUserId: shifts.cashierUserId })
+    .from(shifts)
+    .where(and(eq(shifts.tenantId, params.tenantId), eq(shifts.branchId, params.branchId), eq(shifts.status, 'OPEN')))
+    .for('update');
+  const chosen =
+    open.find((shift) => shift.id === params.originalShiftId) ??
+    open.find((shift) => shift.cashierUserId === params.actorUserId) ??
+    (open.length === 1 ? open[0] : undefined);
+  return chosen?.id ?? params.originalShiftId;
+}
+
 export async function sumCompletedPayments(db: Db, tenantId: string, orderId: string): Promise<number> {
   const rows = await db
     .select({
       paid: sql<number>`coalesce(sum(case when ${payments.refundOfPaymentId} is null then ${payments.amountMinor} else -${payments.amountMinor} end), 0)::int`,
     })
     .from(payments)
-    .where(and(eq(payments.tenantId, tenantId), eq(payments.orderId, orderId), eq(payments.status, 'COMPLETED')));
+    .where(and(eq(payments.tenantId, tenantId), eq(payments.orderId, orderId), isSettled()));
   return rows[0]?.paid ?? 0;
 }

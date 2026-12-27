@@ -52,7 +52,7 @@ export async function listAdminShifts(
             select sum(case when p.refund_of_payment_id is null then p.amount_minor else -p.amount_minor end)
               from payments p
              where p.tenant_id = ${shifts.tenantId} and p.shift_id = ${shifts.id}
-               and p.status = 'COMPLETED' and p.method = 'CASH'
+               and p.status in ('COMPLETED', 'REFUNDED') and p.method = 'CASH'
           ), 0)
         + coalesce((
             select sum(case when m.kind = 'DEPOSIT' then m.amount_minor else -m.amount_minor end)

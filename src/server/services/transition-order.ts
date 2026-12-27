@@ -1,7 +1,8 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
+import { netPaidSql } from '@/server/services/settled';
 import type { Database, Db } from '@/db';
 import { withTransaction } from '@/db';
-import { inventoryLedger, orderItems, orders } from '@/db/schema';
+import { inventoryLedger, payments, orderItems, orders } from '@/db/schema';
 import type { OrderItemStatus } from '@/lib/orders/types';
 import { assertBranchAccess, assertCan, resolveTenantScope } from '@/server/auth/actor';
 import type { SessionActor } from '@/server/auth/session';
@@ -53,6 +54,17 @@ export async function transitionOrder(
 
     if (params.input.expectedVersion && params.input.expectedVersion !== order.version) {
       throw errors.versionConflict();
+    }
+
+    // Cancelling keeps no sale, so money already taken has to go back first.
+    if (rule.to === 'CANCELLED') {
+      const held = await tx
+        .select({ paid: netPaidSql })
+        .from(payments)
+        .where(and(eq(payments.tenantId, tenantId), eq(payments.orderId, order.id)));
+      if ((held[0]?.paid ?? 0) > 0) {
+        throw errors.conflict('This order has a payment on it. Refund it before cancelling.');
+      }
     }
 
     if (rule.requiresManagerApproval) {

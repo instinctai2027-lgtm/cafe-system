@@ -1,4 +1,5 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
+import { isSettled } from '@/server/services/settled';
 import type { Db } from '@/db';
 import { orderItems, orders, payments } from '@/db/schema';
 import type { ModifierSnapshot, OrderSource, OrderStatus, ServiceType, Station, OrderItemStatus } from '@/lib/orders/types';
@@ -118,7 +119,7 @@ export async function loadPaidMinor(db: Db, tenantId: string, orderIds: readonly
       and(
         eq(payments.tenantId, tenantId),
         inArray(payments.orderId, [...orderIds]),
-        eq(payments.status, 'COMPLETED'),
+        isSettled(),
       ),
     )
     .groupBy(payments.orderId);

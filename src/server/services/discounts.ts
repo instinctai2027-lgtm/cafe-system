@@ -1,4 +1,5 @@
 import { and, eq } from 'drizzle-orm';
+import { netPaidSql } from '@/server/services/settled';
 import type { Database } from '@/db';
 import { withTransaction } from '@/db';
 import { discountCodeRedemptions, discountCodes, orderDiscounts, orders, payments } from '@/db/schema';
@@ -84,12 +85,10 @@ export async function applyOrderDiscount(db: Database, input: ApplyDiscountInput
     }
 
     const paidRows = await tx
-      .select({ amountMinor: payments.amountMinor, status: payments.status })
+      .select({ paid: netPaidSql })
       .from(payments)
       .where(and(eq(payments.tenantId, tenantId), eq(payments.orderId, order.id)));
-    const paidMinor = paidRows
-      .filter((row) => row.status === 'COMPLETED')
-      .reduce((sum, row) => sum + row.amountMinor, 0);
+    const paidMinor = paidRows[0]?.paid ?? 0;
 
     // A code carries its own value, so the branch on how the discount is
     // authorised happens here: either a manager-issued code (no PIN, the value

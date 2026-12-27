@@ -1,4 +1,5 @@
 import { and, eq, sql } from 'drizzle-orm';
+import { isSettled } from '@/server/services/settled';
 import type { Database, Db } from '@/db';
 import { withTransaction } from '@/db';
 import { branches, orders, payments, shiftCashMovements, shifts } from '@/db/schema';
@@ -158,7 +159,7 @@ export async function closeShift(
         and(
           eq(payments.tenantId, tenantId),
           eq(payments.shiftId, shift.id),
-          eq(payments.status, 'COMPLETED'),
+          isSettled(),
         ),
       )
       .groupBy(payments.method);
@@ -181,7 +182,7 @@ export async function closeShift(
     const orderCountRows = await tx
       .select({ count: sql<number>`count(distinct ${payments.orderId})::int` })
       .from(payments)
-      .where(and(eq(payments.tenantId, tenantId), eq(payments.shiftId, shift.id), eq(payments.status, 'COMPLETED')));
+      .where(and(eq(payments.tenantId, tenantId), eq(payments.shiftId, shift.id), isSettled()));
 
     const movementRows = await tx
       .select({

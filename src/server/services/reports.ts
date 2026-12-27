@@ -136,7 +136,7 @@ async function loadBranchReport(
       from payments p
      where p.tenant_id = ${tenantId}
        and p.branch_id = ${params.branchId}
-       and p.status = 'COMPLETED'
+       and p.status in ('COMPLETED', 'REFUNDED')
        and p.refund_of_payment_id is null
        and p.created_at >= now() - (${days} * interval '1 day')
      group by 1
@@ -158,7 +158,7 @@ async function loadBranchReport(
                  select sum(case when p.refund_of_payment_id is null then p.amount_minor else -p.amount_minor end)
                    from payments p
                   where p.tenant_id = s.tenant_id and p.shift_id = s.id
-                    and p.status = 'COMPLETED' and p.method = 'CASH'
+                    and p.status in ('COMPLETED', 'REFUNDED') and p.method = 'CASH'
                ), 0)
              + coalesce((
                  select sum(case when m.kind = 'DEPOSIT' then m.amount_minor else -m.amount_minor end)
@@ -219,7 +219,7 @@ async function loadBranchReport(
       from payments p
      where p.tenant_id = ${tenantId}
        and p.branch_id = ${params.branchId}
-       and p.status = 'COMPLETED'
+       and p.status in ('COMPLETED', 'REFUNDED')
        and p.refund_of_payment_id is not null
        and p.created_at >= now() - (${days} * interval '1 day')
   `)) as unknown as { rows: { amount: number }[] };

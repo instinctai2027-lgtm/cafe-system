@@ -1,5 +1,6 @@
 'use client';
 
+import { createRequestKeys } from '@/lib/request-key';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -84,6 +85,7 @@ export function PosScreen({
 }) {
   const { t } = useI18n();
   const router = useRouter();
+  const [keys] = useState(createRequestKeys);
   const [tab, setTab] = useState<'TILL' | 'ONLINE'>('TILL');
   const [customer, setCustomer] = useState<CustomerSummary | null>(null);
   const [method, setMethod] = useState<Method | null>(null);
@@ -259,11 +261,16 @@ export function PosScreen({
     payload: SubmitPayload,
     customerId: string,
   ): Promise<{ status: 'sent'; message: string }> {
-    const created = await apiFetch<{ order: { id: string; orderNumber: number; totalMinor: number } }>(
+    // The key stays until the sale is paid, so pressing again after a failed
+    // step continues the same order instead of opening a second one.
+    const signature = JSON.stringify([customerId, payload]);
+    const created = await apiFetch<{
+      order: { id: string; orderNumber: number; totalMinor: number; discountMinor: number; paidMinor: number };
+    }>(
       '/api/orders',
       {
         method: 'POST',
-        headers: { 'idempotency-key': crypto.randomUUID() },
+        headers: { 'idempotency-key': keys.keyFor(signature) },
         body: JSON.stringify({
           ...payload,
           branchId,
@@ -276,7 +283,9 @@ export function PosScreen({
 
     let dueMinor = created.order.totalMinor;
 
-    if (code.trim()) {
+    const alreadyDiscounted = created.order.discountMinor > 0;
+
+    if (code.trim() && !alreadyDiscounted) {
       const discounted = await apiFetch<{ order: { totalMinor: number } }>(
         `/api/orders/${created.order.id}/discount`,
         { method: 'POST', body: JSON.stringify({ code: code.trim() }) },
@@ -284,7 +293,7 @@ export function PosScreen({
       dueMinor = discounted.order.totalMinor;
     }
 
-    if (usePoints) {
+    if (usePoints && !alreadyDiscounted) {
       const redeemed = await apiFetch<{ appliedMinor: number; dueMinor: number }>(
         `/api/orders/${created.order.id}/points`,
         {
@@ -299,15 +308,21 @@ export function PosScreen({
 
 
 
-    await apiFetch(`/api/orders/${created.order.id}/payments`, {
-      method: 'POST',
-      headers: { 'idempotency-key': crypto.randomUUID() },
-      body: JSON.stringify({
-        method,
-        amountMinor: dueMinor,
-        shiftId: shift ?? null,
-      }),
-    });
+    dueMinor -= created.order.paidMinor;
+    if (dueMinor > 0) {
+      const payKey = `pay:${created.order.id}:${method}:${dueMinor}`;
+      await apiFetch(`/api/orders/${created.order.id}/payments`, {
+        method: 'POST',
+        headers: { 'idempotency-key': keys.keyFor(payKey) },
+        body: JSON.stringify({
+          method,
+          amountMinor: dueMinor,
+          shiftId: shift ?? null,
+        }),
+      });
+      keys.done(payKey);
+    }
+    keys.done(signature);
 
     // The customer walks away with paper: the receipt opens and prints itself.
     window.open(`/print/receipt/${created.order.id}`, '_blank', 'width=420,height=640');

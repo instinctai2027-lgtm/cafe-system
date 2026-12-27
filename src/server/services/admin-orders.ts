@@ -72,11 +72,11 @@ export async function listAdminOrders(
       customerPhone: customers.phone,
       paid: sql<number>`coalesce((
         select sum(p.amount_minor) from payments p
-         where p.order_id = ${orders.id} and p.status = 'COMPLETED' and p.refund_of_payment_id is null
+         where p.order_id = ${orders.id} and p.status in ('COMPLETED', 'REFUNDED') and p.refund_of_payment_id is null
       ), 0)::int`,
       refunded: sql<number>`coalesce((
         select sum(p.amount_minor) from payments p
-         where p.order_id = ${orders.id} and p.status = 'COMPLETED' and p.refund_of_payment_id is not null
+         where p.order_id = ${orders.id} and p.status in ('COMPLETED', 'REFUNDED') and p.refund_of_payment_id is not null
       ), 0)::int`,
       itemCount: sql<number>`coalesce((
         select sum(oi.quantity)::int from order_items oi where oi.order_id = ${orders.id}
@@ -162,7 +162,7 @@ export async function getAdminOrderDetail(
       source: order.source,
       serviceType: order.serviceType,
       totalMinor: order.totalMinor,
-      paidMinor: paymentRows.filter((r) => !r.refundOfPaymentId && r.status === 'COMPLETED').reduce((s, r) => s + r.amountMinor, 0),
+      paidMinor: paymentRows.filter((r) => !r.refundOfPaymentId && (r.status === 'COMPLETED' || r.status === 'REFUNDED')).reduce((s, r) => s + r.amountMinor, 0),
       refundedMinor: paymentRows.filter((r) => r.refundOfPaymentId && r.status === 'COMPLETED').reduce((s, r) => s + r.amountMinor, 0),
       customerName: order.customerName ?? null,
       customerPhone: null,

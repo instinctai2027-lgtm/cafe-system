@@ -1,5 +1,6 @@
 import { getDb } from '@/db';
-import { and, desc, eq } from 'drizzle-orm';
+import { isSettled } from '@/server/services/settled';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import QRCode from 'qrcode';
 import { headers } from 'next/headers';
 import { branches, diningTables, organizations, payments, users } from '@/db/schema';
@@ -76,7 +77,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ orderI
   const paidRows = await db
     .select({ method: payments.method })
     .from(payments)
-    .where(and(eq(payments.orderId, order.id), eq(payments.status, 'COMPLETED')))
+    .where(and(eq(payments.orderId, order.id), isSettled(), isNull(payments.refundOfPaymentId)))
     .orderBy(desc(payments.createdAt))
     .limit(1);
   const paid = paidRows[0];

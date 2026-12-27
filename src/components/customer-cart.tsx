@@ -1,5 +1,6 @@
 'use client';
 
+import { randomId } from '@/lib/request-key';
 import { useMemo, useState } from 'react';
 
 import { apiFetch } from '@/lib/ui/api';
@@ -37,7 +38,7 @@ export function CustomerCart({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [placed, setPlaced] = useState<{ orderNumber: number; totalMinor: number } | null>(null);
-  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
+  const [idempotencyKey, setIdempotencyKey] = useState(() => randomId());
 
   const lines = useMemo(
     () =>
@@ -74,7 +75,7 @@ export function CustomerCart({
       });
       setPlaced({ orderNumber: result.order.orderNumber, totalMinor: result.order.totalMinor });
       setQuantities({});
-      setIdempotencyKey(crypto.randomUUID());
+      setIdempotencyKey(randomId());
     } catch (caught) {
       // The server answers in codes; the customer reads a sentence in their own
       // language, never the English text the API happens to carry.

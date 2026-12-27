@@ -17,14 +17,11 @@ const imgSrc = ["'self'", 'data:', 'blob:', ...menuImageHosts.map((host) => `htt
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  // `pg` is a native-ish package used only on the Node runtime for local/self-hosted
-  // Postgres. Keeping it external stops Next from trying to bundle it.
-  // `@electric-sql/pglite` ships a WebAssembly build and resolves its own files at
-  // runtime; bundling it breaks those paths, so it stays external like `pg`.
+  // `pg` stays external: it is used only on the Node runtime.
   // A self-contained server folder for the cafe's own machine: the offline bundle
   // ships that folder instead of the whole dependency tree.
   output: 'standalone',
-  serverExternalPackages: ['pg', '@electric-sql/pglite'],
+  serverExternalPackages: ['pg'],
   // Types and lint are checked by `npx tsc --noEmit` and eslint on their own; running
   // them again inside the build only doubles the wait on a slow machine.
   typescript: { ignoreBuildErrors: true },

@@ -51,7 +51,7 @@ const EVENTS = [
 async function main(): Promise<void> {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error('DATABASE_URL is required');
-  const handle = createDbHandle(url, 'pg');
+  const handle = createDbHandle(url);
 
   try {
     for (const event of EVENTS) {

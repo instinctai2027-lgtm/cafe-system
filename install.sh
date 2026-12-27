@@ -27,7 +27,7 @@ ADMIN_EMAIL=""
 ADMIN_NAME=""
 HOST_NAME="cafe-till"
 CHECK_ONLY=0
-BACKUP_USB=""
+DB_URL="${DATABASE_URL:-}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -38,7 +38,7 @@ while [ $# -gt 0 ]; do
     --admin-email) ADMIN_EMAIL="$2"; shift 2 ;;
     --admin-name) ADMIN_NAME="$2"; shift 2 ;;
     --hostname) HOST_NAME="$2"; shift 2 ;;
-    --backup-usb) BACKUP_USB="$2"; shift 2 ;;
+    --database-url) DB_URL="$2"; shift 2 ;;
     --check) CHECK_ONLY=1; shift ;;
     -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
@@ -71,6 +71,7 @@ if [ "$CHECK_ONLY" = 1 ]; then
   exit 0
 fi
 
+[ -n "$DB_URL" ] || fail "set DATABASE_URL (PostgreSQL), or pass --database-url"
 [ "$(id -u)" = 0 ] || fail "run this as root (sudo ./install.sh ...)"
 [ -n "$ORG_NAME" ] && [ -n "$BRANCH_NAME" ] && [ -n "$ADMIN_EMAIL" ] && [ -n "$ADMIN_NAME" ] \
   || fail "the cafe's name, branch, owner email and owner name are needed; see --help"
@@ -83,8 +84,6 @@ if [ "$BUNDLE_DIR/app" != "$PREFIX/app" ] && [ -d "$BUNDLE_DIR/app" ]; then
 else
   cp -a "$BUNDLE_DIR/." "$PREFIX/app/"
 fi
-rm -rf "$PREFIX/app/data/pgdata" 2>/dev/null || true
-mkdir -p "$PREFIX/app/data/pgdata"
 chown -R cafe:cafe "$PREFIX"
 
 say "3/6 writing the settings file"
@@ -96,9 +95,7 @@ else
   JOB_SECRET="$("$NODE_BIN" -e 'console.log(require("crypto").randomBytes(24).toString("hex"))')"
   cat > "$ENV_FILE" <<ENV
 # Written by install.sh. This machine's own settings; no internet is used.
-DATABASE_DRIVER=pglite
-PGLITE_DIR=$PREFIX/app/data/pgdata
-DATABASE_URL=pglite:$PREFIX/app/data/pgdata
+DATABASE_URL=$DB_URL
 SESSION_SECRET=$SESSION_SECRET
 INTERNAL_JOB_SECRET=$JOB_SECRET
 PORT=$PORT
@@ -107,7 +104,6 @@ TZ=Africa/Cairo
 APP_URL=http://127.0.0.1:$PORT
 BACKUP_DIR=$PREFIX/backups
 BACKUP_KEEP=30
-BACKUP_USB=$BACKUP_USB
 ENV
   chown cafe:cafe "$ENV_FILE"
   chmod 600 "$ENV_FILE"
@@ -116,7 +112,7 @@ fi
 
 say "4/6 creating the database and its tables"
 cd "$PREFIX/app"
-sudo -u cafe env $(grep -v '^#' "$ENV_FILE" | xargs) "$NODE_BIN" scripts/local/migrate-pglite.mjs
+sudo -u cafe env $(grep -v '^#' "$ENV_FILE" | xargs) "$NODE_BIN" scripts/local/migrate.mjs
 
 say "creating the cafe and the owner account"
 if sudo -u cafe env $(grep -v '^#' "$ENV_FILE" | xargs) "$NODE_BIN" --experimental-strip-types scripts/create-tenant.ts \
@@ -137,9 +133,9 @@ if [ "$HAVE_SYSTEMD" = 1 ]; then
   systemctl enable --now cafe.service
   systemctl enable --now cafe-backup.timer
   echo "cafe.service is running, and starts by itself when the machine comes back on"
-  echo "cafe-backup.timer copies the database every day at 03:00 (the till stops for a few seconds)"
+  echo "cafe-backup.timer copies the database every day at 03:00 "
 else
-  echo "no systemd here: start it with 'cd $PREFIX/app && node scripts/local/start-pglite.mjs'"
+  echo "no systemd here: start it with 'cd $PREFIX/app && node scripts/local/start.mjs'"
 fi
 
 say "6/6 the address of this machine"

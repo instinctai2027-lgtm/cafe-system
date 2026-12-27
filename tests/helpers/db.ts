@@ -25,7 +25,7 @@ export function db(): Database {
   if (!handle) {
     const url = process.env.TEST_DATABASE_URL;
     if (!url) throw new Error('TEST_DATABASE_URL is not set');
-    handle = createDbHandle(url, 'pg');
+    handle = createDbHandle(url);
   }
   return handle.db;
 }

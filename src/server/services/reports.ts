@@ -47,6 +47,30 @@ export interface StockUsageRow {
   readonly wastageMilli: number;
 }
 
+export interface HourlyRow {
+  readonly hour: number;
+  readonly orders: number;
+  readonly grossMinor: number;
+}
+
+/**
+ * The headline figures for the period.
+ *
+ * Gross is what the menu added up to before a discount was given, so it is the
+ * order total plus the discount that was taken off it. Net is what stayed: the
+ * order total minus what was handed back.
+ */
+export interface ReportSummary {
+  readonly grossMinor: number;
+  readonly discountMinor: number;
+  readonly refundMinor: number;
+  readonly netMinor: number;
+  readonly paidOrders: number;
+  readonly averageOrderMinor: number;
+  readonly itemsSold: number;
+  readonly cancelledCount: number;
+}
+
 export interface BranchReport {
   readonly days: number;
   readonly daily: DailySalesRow[];
@@ -54,6 +78,10 @@ export interface BranchReport {
   readonly paymentMix: PaymentMixRow[];
   readonly shifts: ShiftHistoryRow[];
   readonly stockUsage: StockUsageRow[];
+  readonly summary: ReportSummary;
+  readonly hourly: HourlyRow[];
+  /** The window before this one, for the comparison line. Null when it is empty. */
+  readonly previous: { orders: number; grossMinor: number } | null;
   readonly totals: { orders: number; grossMinor: number; averageOrderMinor: number };
 }
 
@@ -156,6 +184,69 @@ async function loadBranchReport(
     }[];
   };
 
+  const summaryRows = (await db.execute(sql`
+    select count(*)::int as orders,
+           coalesce(sum(o.total_minor), 0)::int as net,
+           coalesce(sum(o.discount_minor), 0)::int as discount
+      from orders o
+     where o.tenant_id = ${tenantId}
+       and o.branch_id = ${params.branchId}
+       and o.status = 'PAID'
+       and o.created_at >= now() - (${days} * interval '1 day')
+  `)) as unknown as { rows: { orders: number; net: number; discount: number }[] };
+
+  const itemRows = (await db.execute(sql`
+    select coalesce(sum(oi.quantity), 0)::int as quantity
+      from order_items oi
+      join orders o on o.id = oi.order_id and o.tenant_id = oi.tenant_id
+     where o.tenant_id = ${tenantId}
+       and o.branch_id = ${params.branchId}
+       and o.status = 'PAID'
+       and o.created_at >= now() - (${days} * interval '1 day')
+  `)) as unknown as { rows: { quantity: number }[] };
+
+  const cancelledRows = (await db.execute(sql`
+    select count(*)::int as count
+      from orders o
+     where o.tenant_id = ${tenantId}
+       and o.branch_id = ${params.branchId}
+       and o.status in ('CANCELLED', 'VOID')
+       and o.created_at >= now() - (${days} * interval '1 day')
+  `)) as unknown as { rows: { count: number }[] };
+
+  const refundRows = (await db.execute(sql`
+    select coalesce(sum(p.amount_minor), 0)::int as amount
+      from payments p
+     where p.tenant_id = ${tenantId}
+       and p.branch_id = ${params.branchId}
+       and p.status = 'COMPLETED'
+       and p.refund_of_payment_id is not null
+       and p.created_at >= now() - (${days} * interval '1 day')
+  `)) as unknown as { rows: { amount: number }[] };
+
+  const hourlyRows = (await db.execute(sql`
+    select extract(hour from o.created_at)::int as hour,
+           count(*)::int as orders,
+           coalesce(sum(o.total_minor), 0)::int as gross
+      from orders o
+     where o.tenant_id = ${tenantId}
+       and o.branch_id = ${params.branchId}
+       and o.status = 'PAID'
+       and o.created_at >= now() - (${days} * interval '1 day')
+     group by 1
+     order by 1
+  `)) as unknown as { rows: { hour: number; orders: number; gross: number }[] };
+
+  const previousRows = (await db.execute(sql`
+    select count(*)::int as orders, coalesce(sum(o.total_minor), 0)::int as gross
+      from orders o
+     where o.tenant_id = ${tenantId}
+       and o.branch_id = ${params.branchId}
+       and o.status = 'PAID'
+       and o.created_at >= now() - (${days} * 2 * interval '1 day')
+       and o.created_at < now() - (${days} * interval '1 day')
+  `)) as unknown as { rows: { orders: number; gross: number }[] };
+
   const ordersTotal = daily.rows.reduce((sum, row) => sum + row.orders, 0);
   const grossTotal = daily.rows.reduce((sum, row) => sum + row.gross, 0);
 
@@ -178,8 +269,31 @@ async function loadBranchReport(
     rows: { item_id: string; name: string; unit: string; consumed_milli: number; wastage_milli: number }[];
   };
 
+  const summaryRow = summaryRows.rows[0] ?? { orders: 0, net: 0, discount: 0 };
+  const refundMinor = refundRows.rows[0]?.amount ?? 0;
+  const byHour = new Map(hourlyRows.rows.map((row) => [Number(row.hour), row]));
+  const previousRow = previousRows.rows[0];
+
   return {
     days,
+    summary: {
+      grossMinor: summaryRow.net + summaryRow.discount,
+      discountMinor: summaryRow.discount,
+      refundMinor,
+      netMinor: summaryRow.net - refundMinor,
+      paidOrders: summaryRow.orders,
+      averageOrderMinor: summaryRow.orders > 0 ? Math.round(summaryRow.net / summaryRow.orders) : 0,
+      itemsSold: itemRows.rows[0]?.quantity ?? 0,
+      cancelledCount: cancelledRows.rows[0]?.count ?? 0,
+    },
+    hourly: Array.from({ length: 24 }, (_, hour) => {
+      const row = byHour.get(hour);
+      return { hour, orders: row ? row.orders : 0, grossMinor: row ? row.gross : 0 };
+    }),
+    previous:
+      previousRow && previousRow.orders > 0
+        ? { orders: previousRow.orders, grossMinor: previousRow.gross }
+        : null,
     daily: daily.rows.map((row) => ({ day: row.day, orders: row.orders, grossMinor: row.gross })),
     productMix: productMix.rows.map((row) => ({
       productId: row.product_id,

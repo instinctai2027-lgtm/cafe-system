@@ -345,12 +345,15 @@ function RevenueChart({
   labels: { first: string; last: string };
 }) {
   const max = Math.max(...data.map((row) => row.grossMinor), 1);
-  const step = data.length > 1 ? 100 / (data.length - 1) : 0;
-  const points = data.map((row, index) => {
-    const x = data.length > 1 ? index * step : 50;
-    const y = 28 - (row.grossMinor / max) * 26;
-    return `${x.toFixed(2)},${y.toFixed(2)}`;
-  });
+  const y = (minor: number) => 28 - (minor / max) * 26;
+  // One day is a level, not a slope: a single point would draw a peak to nowhere.
+  const points =
+    data.length === 1
+      ? [`0,${y(data[0].grossMinor).toFixed(2)}`, `100,${y(data[0].grossMinor).toFixed(2)}`]
+      : data.map((row, index) => {
+          const x = (index * 100) / (data.length - 1);
+          return `${x.toFixed(2)},${y(row.grossMinor).toFixed(2)}`;
+        });
   const line = `M ${points.join(' L ')}`;
   const area = `${line} L 100,30 L 0,30 Z`;
 

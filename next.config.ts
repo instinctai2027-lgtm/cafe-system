@@ -22,6 +22,10 @@ const nextConfig: NextConfig = {
   // `@electric-sql/pglite` ships a WebAssembly build and resolves its own files at
   // runtime; bundling it breaks those paths, so it stays external like `pg`.
   serverExternalPackages: ['pg', '@electric-sql/pglite'],
+  // Types and lint are checked by `npx tsc --noEmit` and eslint on their own; running
+  // them again inside the build only doubles the wait on a slow machine.
+  typescript: { ignoreBuildErrors: true },
+  eslint: { ignoreDuringBuilds: true },
   images: {
     // Menu images can come from local files under /public or from hosts the tenant
     // configures. The hosts are never hardcoded: set MENU_IMAGE_HOSTS to a

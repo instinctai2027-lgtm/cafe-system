@@ -138,6 +138,9 @@ export const shiftStatusEnum = pgEnum('shift_status', ['OPEN', 'CLOSED']);
  */
 export const cashMovementKindEnum = pgEnum('cash_movement_kind', ['EXPENSE', 'WITHDRAWAL', 'DEPOSIT']);
 
+/** Why stock left without being sold: spoilage, a gift to a guest, or a staff drink. */
+export const wasteKindEnum = pgEnum('waste_kind', ['WASTAGE', 'HOSPITALITY', 'STAFF']);
+
 export const ledgerReasonEnum = pgEnum('ledger_reason', [
   'ORDER_DEDUCTION',
   'RESTOCK',
@@ -1356,6 +1359,8 @@ export const inventoryLedger = pgTable(
     deltaMilli: integer('delta_milli').notNull(),
     balanceAfterMilli: integer('balance_after_milli').notNull(),
     reason: ledgerReasonEnum('reason').notNull(),
+    /** Set when the row is a wastage, so the three kinds stay separable in reports. */
+    wasteKind: wasteKindEnum('waste_kind'),
     orderId: uuid('order_id'),
     actorUserId: uuid('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
     note: text('note'),

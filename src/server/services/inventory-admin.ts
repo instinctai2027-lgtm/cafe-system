@@ -1,6 +1,6 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, sql } from 'drizzle-orm';
 import type { Database, Db } from '@/db';
-import { inventoryItems, inventoryLedger } from '@/db/schema';
+import { inventoryItems, inventoryLedger, users } from '@/db/schema';
 import { assertBranchAccess, assertCan, resolveTenantScope } from '@/server/auth/actor';
 import type { SessionActor } from '@/server/auth/session';
 import { errors } from '@/server/errors';
@@ -65,6 +65,9 @@ export async function adjustStock(
     inventoryItemId: string;
     deltaMilli: number;
     note?: string;
+    /** A plain correction, or stock that left as wastage. */
+    reason?: 'MANUAL_ADJUSTMENT' | 'WASTAGE';
+    wasteKind?: 'WASTAGE' | 'HOSPITALITY' | 'STAFF';
   },
 ): Promise<{ inventoryItemId: string; quantityMilli: number }> {
   const tenantId = resolveTenantScope(params.actor, params.actor.tenantId);
@@ -107,7 +110,8 @@ export async function adjustStock(
       inventoryItemId: params.inventoryItemId,
       deltaMilli: params.deltaMilli,
       balanceAfterMilli: row.quantityMilli,
-      reason: 'MANUAL_ADJUSTMENT',
+      reason: params.reason ?? 'MANUAL_ADJUSTMENT',
+      wasteKind: params.reason === 'WASTAGE' ? (params.wasteKind ?? 'WASTAGE') : null,
       actorUserId: params.actor.userId,
       note: params.note ?? null,
     });
@@ -117,11 +121,11 @@ export async function adjustStock(
       branchId: params.branchId,
       actorUserId: params.actor.userId,
       actorRole: params.actor.roles.map((role) => role.code).join(','),
-      action: 'inventory.adjusted',
+      action: params.reason === 'WASTAGE' ? 'inventory.wasted' : 'inventory.adjusted',
       entityType: 'inventory_item',
       entityId: params.inventoryItemId,
       after: { deltaMilli: params.deltaMilli, balanceAfterMilli: row.quantityMilli },
-      metadata: { itemName: row.name, note: params.note ?? null },
+      metadata: { itemName: row.name, note: params.note ?? null, wasteKind: params.wasteKind ?? null },
     });
 
     return { inventoryItemId: params.inventoryItemId, quantityMilli: row.quantityMilli };
@@ -171,5 +175,67 @@ export async function listInventoryLedger(
     reason: row.reason,
     note: row.note,
     createdAt: row.createdAt.toISOString(),
+  }));
+}
+
+export interface WasteRowView {
+  readonly id: string;
+  readonly itemName: string;
+  readonly unit: string;
+  readonly quantityMilli: number;
+  readonly kind: string;
+  readonly note: string | null;
+  readonly createdAt: string;
+  readonly actorName: string | null;
+}
+
+/**
+ * Stock that left without being sold, newest first.
+ *
+ * Three kinds, kept apart on purpose: spoilage is a cost of buying too much, a gift to
+ * a guest is marketing, and a staff drink is a benefit. Adding them together hides
+ * which of the three is actually eating the margin.
+ */
+export async function listWaste(
+  db: Db,
+  params: { actor: SessionActor; branchId: string; from: Date; limit?: number },
+): Promise<WasteRowView[]> {
+  const tenantId = resolveTenantScope(params.actor, params.actor.tenantId);
+  assertBranchAccess(params.actor, tenantId, params.branchId);
+
+  const rows = await db
+    .select({
+      id: inventoryLedger.id,
+      itemName: inventoryItems.name,
+      unit: inventoryItems.unit,
+      quantityMilli: inventoryLedger.deltaMilli,
+      kind: inventoryLedger.wasteKind,
+      note: inventoryLedger.note,
+      createdAt: inventoryLedger.createdAt,
+      actorName: users.fullName,
+    })
+    .from(inventoryLedger)
+    .innerJoin(inventoryItems, eq(inventoryItems.id, inventoryLedger.inventoryItemId))
+    .leftJoin(users, eq(users.id, inventoryLedger.actorUserId))
+    .where(
+      and(
+        eq(inventoryLedger.tenantId, tenantId),
+        eq(inventoryLedger.branchId, params.branchId),
+        eq(inventoryLedger.reason, 'WASTAGE'),
+        gte(inventoryLedger.createdAt, params.from),
+      ),
+    )
+    .orderBy(desc(inventoryLedger.createdAt))
+    .limit(Math.min(params.limit ?? 100, 300));
+
+  return rows.map((row) => ({
+    id: row.id,
+    itemName: row.itemName,
+    unit: row.unit,
+    quantityMilli: Math.abs(row.quantityMilli),
+    kind: row.kind ?? 'WASTAGE',
+    note: row.note,
+    createdAt: row.createdAt.toISOString(),
+    actorName: row.actorName ?? null,
   }));
 }

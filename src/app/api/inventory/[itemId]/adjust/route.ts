@@ -12,6 +12,8 @@ const schema = z
     branchId: z.string().uuid(),
     deltaMilli: z.number().int().refine((value) => value !== 0, 'Adjustment must not be zero'),
     note: z.string().trim().max(200).optional(),
+    reason: z.enum(['MANUAL_ADJUSTMENT', 'WASTAGE']).optional(),
+    wasteKind: z.enum(['WASTAGE', 'HOSPITALITY', 'STAFF']).optional(),
   })
   .strict();
 
@@ -26,6 +28,8 @@ export const POST = route(async (request: Request, context: { params: Promise<{ 
     inventoryItemId: itemId,
     deltaMilli: input.deltaMilli,
     note: input.note,
+    reason: input.reason,
+    wasteKind: input.wasteKind,
   });
   return jsonOk(result);
 });

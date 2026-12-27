@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadEnv } from './env.mjs';
+import { ensureDatabase } from './ensure-db.mjs';
 
 /**
  * Starts the cafe's server with its own embedded database.
@@ -14,10 +14,14 @@ import { loadEnv } from './env.mjs';
 loadEnv();
 
 const dataDir = resolve(process.cwd(), process.env.PGLITE_DIR ?? 'data/pgdata');
-if (!existsSync(dataDir)) {
-  console.log('Database not created yet - run `npm run local:migrate` first.');
-  process.exit(1);
-}
+// No database file ships with the app: the first start creates it and applies
+// every migration, and later starts only catch up on what is missing.
+const migrated = await ensureDatabase(dataDir);
+console.log(
+  migrated.applied > 0
+    ? `database ready at ${dataDir} (${migrated.applied} migrations applied)`
+    : `database ready at ${dataDir} (up to date)`,
+);
 
 const port = process.env.PORT ?? '3000';
 const env = {

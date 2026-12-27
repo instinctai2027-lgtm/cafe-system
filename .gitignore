@@ -18,3 +18,4 @@ backups/
 
 # The cafe machine's own database lives here.
 /data/
+/backups/

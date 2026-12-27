@@ -1,0 +1,20 @@
+[Unit]
+Description=Cafe till (local server)
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+User=cafe
+Group=cafe
+WorkingDirectory=/opt/cafe/app
+EnvironmentFile=/opt/cafe/app/.env.local
+ExecStart=/usr/bin/env node scripts/local/start-pglite.mjs
+Restart=always
+RestartSec=5
+# The till must come back after a power cut without anyone logging in.
+StandardOutput=append:/opt/cafe/logs/server.log
+StandardError=append:/opt/cafe/logs/server.log
+
+[Install]
+WantedBy=multi-user.target

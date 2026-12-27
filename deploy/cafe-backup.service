@@ -1,0 +1,6 @@
+[Unit]
+Description=Cafe database backup (file + flash drive)
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /opt/cafe/app/deploy/cafe-backup.sh

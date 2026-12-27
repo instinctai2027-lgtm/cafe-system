@@ -1,0 +1,18 @@
+import puppeteer from 'puppeteer-core';
+const BASE = 'http://127.0.0.1:3000';
+const MAADI = '00000000-0000-4000-8000-000000000010';
+const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+const page = await browser.newPage();
+await page.setViewport({ width: 430, height: 900, isMobile: true });
+const errors = [];
+page.on('pageerror', (e) => errors.push(String(e).slice(0, 150)));
+const r = await page.goto(`${BASE}/order/seed-qr-maadi-table-01-4f8a2c`, { waitUntil: 'domcontentloaded' });
+await new Promise((x) => setTimeout(x, 1800));
+await page.screenshot({ path: '/downloads/qa-qr-01-order.png' });
+console.log('QR order page:', r.status(), await page.evaluate(() => document.body.innerText.replace(/\n+/g, ' | ').slice(0, 500)));
+console.log('errors:', errors.slice(0, 3));
+const r2 = await page.goto(`${BASE}/shop/${MAADI}`, { waitUntil: 'domcontentloaded' });
+await new Promise((x) => setTimeout(x, 1500));
+await page.screenshot({ path: '/downloads/qa-qr-02-shop.png' });
+console.log('shop page:', r2.status(), await page.evaluate(() => document.body.innerText.replace(/\n+/g, ' | ').slice(0, 300)));
+await browser.close();

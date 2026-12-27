@@ -1,0 +1,17 @@
+import puppeteer from 'puppeteer-core';
+const BASE = 'http://127.0.0.1:3000';
+const r = await fetch(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'cashier.zayed@demo.local', password: 'Demo#Pass1' }) });
+const cookie = /cms_session=([^;]+)/.exec(r.headers.get('set-cookie') ?? '')[1];
+const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+const page = await browser.newPage();
+await page.setViewport({ width: 1440, height: 950 });
+await page.setCookie({ name: 'cms_session', value: cookie, domain: '127.0.0.1', path: '/' });
+await page.goto(`${BASE}/cashier`, { waitUntil: 'domcontentloaded' });
+await new Promise((x) => setTimeout(x, 1200));
+await page.evaluate(() => { const b = [...document.querySelectorAll('button')].find((x) => x.innerText.includes('كلوب ساندويتش')); b?.click(); });
+await new Promise((x) => setTimeout(x, 1200));
+await page.screenshot({ path: '/downloads/qa-sandwich-fixed.png' });
+const tail = await page.evaluate(() => document.body.innerText.slice(-420).replace(/\n+/g, ' | '));
+console.log('SANDWICH SHEET:', tail);
+console.log('has caramel?', tail.includes('كراميل'));
+await browser.close();

@@ -465,8 +465,8 @@ export async function seedDemoData(db: Database): Promise<SeedSummary> {
     { tenantId: SEED.org, productId: SEED.products.icedLatte, groupId: SEED.groups.size, sortOrder: 4 },
     { tenantId: SEED.org, productId: SEED.products.orange, groupId: SEED.groups.ice, sortOrder: 1 },
     { tenantId: SEED.org, productId: SEED.products.orange, groupId: SEED.groups.size, sortOrder: 2 },
-    { tenantId: SEED.org, productId: SEED.products.chickenSandwich, groupId: SEED.groups.extras, sortOrder: 1 },
-    { tenantId: SEED.org, productId: SEED.products.clubSandwich, groupId: SEED.groups.extras, sortOrder: 1 },
+    // Sandwiches carry no drink extras: the Extras group is coffee (an extra shot,
+    // syrups), and offering caramel syrup on a club sandwich is simply wrong.
   ]);
 
   await db.insert(branchProductOverrides).values([

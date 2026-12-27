@@ -1,0 +1,23 @@
+import puppeteer from 'puppeteer-core';
+const BASE = 'http://127.0.0.1:3000';
+const login = await fetch(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'cashier.zayed@demo.local', password: 'Demo#Pass1' }) });
+const cookie = /cms_session=([^;]+)/.exec(login.headers.get('set-cookie') ?? '')[1];
+const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+const page = await browser.newPage();
+await page.setViewport({ width: 1440, height: 950 });
+await page.setCookie({ name: 'cms_session', value: cookie, domain: '127.0.0.1', path: '/' });
+await page.goto(`${BASE}/cashier`, { waitUntil: 'domcontentloaded' });
+await new Promise((r) => setTimeout(r, 900));
+const clickStarts = async (t) => { const ok = await page.evaluate((txt) => { const el = [...document.querySelectorAll('button')].filter((b) => b.innerText.trim().startsWith(txt)).pop(); if (el) { el.click(); return true; } return false; }, t); await new Promise((r) => setTimeout(r, 800)); return ok; };
+// type a phone number into the search box
+const typed = await page.evaluate(() => { const i = document.querySelector('input[placeholder="01xxxxxxxxx"]'); if (!i) return false; i.focus(); return true; });
+if (typed) await page.type('input[placeholder="01xxxxxxxxx"]', '01000000001', { delay: 30 });
+await new Promise((r) => setTimeout(r, 1200));
+const afterSearch = await page.evaluate(() => ({ tail: document.body.innerText.slice(-420).replace(/\n+/g, ' | '), buttons: [...document.querySelectorAll('button')].map((b) => b.innerText.trim()).filter(Boolean).slice(-8) }));
+console.log('AFTER SEARCH:', JSON.stringify(afterSearch));
+await page.screenshot({ path: '/downloads/qa-cust-02-search.png' });
+console.log('click add new:', await clickStarts('إضافة عميل جديد'));
+await new Promise((r) => setTimeout(r, 800));
+const afterAdd = await page.evaluate(() => ({ tail: document.body.innerText.slice(-420).replace(/\n+/g, ' | '), inputs: [...document.querySelectorAll('input')].map((i) => ({ ph: i.placeholder, v: i.value })), buttons: [...document.querySelectorAll('button')].map((b) => b.innerText.trim()).filter(Boolean).slice(-8) }));
+console.log('AFTER ADD NEW:', JSON.stringify(afterAdd));
+await browser.close();

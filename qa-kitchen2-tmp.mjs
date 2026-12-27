@@ -1,0 +1,20 @@
+import puppeteer from 'puppeteer-core';
+const BASE = 'http://127.0.0.1:3000';
+const r = await fetch(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'barista.maadi@demo.local', password: 'Demo#Pass1' }) });
+const cookie = /cms_session=([^;]+)/.exec(r.headers.get('set-cookie') ?? '')[1];
+const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+const page = await browser.newPage();
+await page.setViewport({ width: 1440, height: 950 });
+await page.setCookie({ name: 'cms_session', value: cookie, domain: '127.0.0.1', path: '/' });
+const calls = [];
+page.on('response', async (res) => { if (res.url().includes('/api/orders')) { let b = ''; try { b = (await res.text()).slice(0, 200); } catch {} calls.push(`${res.status()} ${res.url().replace(BASE, '').slice(0, 120)} ${b.replace(/\s+/g, ' ').slice(0, 120)}`); } });
+await page.goto(`${BASE}/kitchen`, { waitUntil: 'domcontentloaded' });
+await new Promise((r2) => setTimeout(r2, 2500));
+// click the bar tab
+const clicked = await page.evaluate(() => { const el = [...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'البار'); if (el) { el.click(); return true; } return false; });
+await new Promise((r2) => setTimeout(r2, 3000));
+await page.screenshot({ path: '/downloads/qa-kitchen-03-bar.png' });
+console.log('bar tab clicked:', clicked);
+console.log('SCREEN:', await page.evaluate(() => document.body.innerText.replace(/\n+/g, ' | ').slice(0, 600)));
+console.log('CALLS:', JSON.stringify(calls.slice(-3), null, 1).slice(0, 800));
+await browser.close();

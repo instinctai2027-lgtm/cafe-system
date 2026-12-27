@@ -1,0 +1,36 @@
+import puppeteer from 'puppeteer-core';
+const BASE = 'http://127.0.0.1:3000';
+const login = await fetch(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'cashier.zayed@demo.local', password: 'Demo#Pass1' }) });
+const cookie = /cms_session=([^;]+)/.exec(login.headers.get('set-cookie') ?? '')[1];
+const H = { cookie: `cms_session=${cookie}`, 'content-type': 'application/json' };
+const shift = await (await fetch(`${BASE}/api/shifts/current?branchId=00000000-0000-4000-8000-000000000011`, { headers: H })).text();
+console.log('shift/current for cashier:', shift.replace(/\s+/g, ' ').slice(0, 300));
+const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+const page = await browser.newPage();
+await page.setViewport({ width: 1440, height: 950 });
+await page.setCookie({ name: 'cms_session', value: cookie, domain: '127.0.0.1', path: '/' });
+const api = [];
+page.on('response', async (r) => { if (r.url().includes('/api/shifts') && r.request().method() !== 'GET') { let b = ''; try { b = (await r.text()).slice(0, 250); } catch {} api.push(`${r.request().method()} ${r.url().replace(BASE, '')} ${r.status()} ${b}`); } });
+await page.goto(`${BASE}/cashier`, { waitUntil: 'domcontentloaded' });
+await new Promise((r) => setTimeout(r, 1200));
+// counted cash = 0.00 (a deliberate shortage), no PIN first
+const inputs = await page.evaluate(() => [...document.querySelectorAll('input')].map((i, idx) => ({ idx, ph: i.placeholder, type: i.type, label: i.closest('label')?.innerText?.slice(0, 30) })));
+console.log('inputs:', JSON.stringify(inputs.slice(0, 8)));
+const setField = async (labelText, value) => page.evaluate(({ labelText, value }) => {
+  const label = [...document.querySelectorAll('label')].find((l) => l.innerText.includes(labelText));
+  const input = label?.querySelector('input');
+  if (!input) return false;
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+  setter.call(input, value);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+}, { labelText, value });
+console.log('counted set:', await setField('المعدود', '0'));
+await new Promise((r) => setTimeout(r, 400));
+await page.evaluate(() => { const b = [...document.querySelectorAll('button')].find((x) => x.innerText.trim() === 'إقفال الوردية'); b?.click(); });
+await new Promise((r) => setTimeout(r, 2500));
+await page.screenshot({ path: '/downloads/qa-shift-03-close-no-pin.png' });
+const afterNoPin = await page.evaluate(() => [...document.querySelectorAll('p')].map((p) => p.innerText).filter((x) => x && x.length < 150).slice(-3));
+console.log('notice after close without pin:', JSON.stringify(afterNoPin));
+console.log('API:', JSON.stringify(api, null, 1).slice(0, 600));
+await browser.close();

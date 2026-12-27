@@ -1,0 +1,38 @@
+import puppeteer from 'puppeteer-core';
+const BASE = 'http://127.0.0.1:3000';
+const login = await fetch(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'cashier.zayed@demo.local', password: 'Demo#Pass1' }) });
+const cookie = /cms_session=([^;]+)/.exec(login.headers.get('set-cookie') ?? '')[1];
+const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+const page = await browser.newPage();
+await page.setViewport({ width: 1440, height: 950 });
+await page.setCookie({ name: 'cms_session', value: cookie, domain: '127.0.0.1', path: '/' });
+const events = [];
+page.on('response', async (r) => { if (r.url().includes('/api/')) { let b = ''; try { b = (await r.text()).slice(0, 200); } catch {} events.push(r.request().method() + ' ' + r.url().replace(BASE, '') + ' -> ' + r.status() + ' ' + b); } });
+page.on('pageerror', (e) => events.push('pageerror ' + String(e).slice(0, 200)));
+await page.goto(`${BASE}/cashier`, { waitUntil: 'domcontentloaded' });
+await new Promise((r) => setTimeout(r, 900));
+const clickStarts = async (t) => { const ok = await page.evaluate((txt) => { const el = [...document.querySelectorAll('button')].filter((b) => b.innerText.trim().startsWith(txt)).pop(); if (el) { el.click(); return true; } return false; }, t); await new Promise((r) => setTimeout(r, 800)); return ok; };
+await page.type('input[placeholder="01xxxxxxxxx"]', '01000000002', { delay: 20 });
+await new Promise((r) => setTimeout(r, 1200));
+await clickStarts('إضافة عميل جديد');
+await new Promise((r) => setTimeout(r, 600));
+// the name input appears next to the phone field; type into the last empty text input inside the customer panel
+const typedName = await page.evaluate(() => {
+  const inputs = [...document.querySelectorAll('input[type="text"], input:not([type])')];
+  const nameInput = inputs.find((i) => !i.placeholder && i.offsetParent !== null);
+  if (!nameInput) return false;
+  nameInput.focus();
+  return true;
+});
+if (typedName) await page.keyboard.type('عميل تجربة', { delay: 20 });
+await page.screenshot({ path: '/downloads/qa-cust-03-new.png' });
+console.log('save customer:', await clickStarts('حفظ العميل'));
+await new Promise((r) => setTimeout(r, 1200));
+await clickStarts('إسبريسو'); await clickStarts('إضافة ·'); await clickStarts('كاش');
+console.log('send:', await clickStarts('إرسال الطلب'));
+await new Promise((r) => setTimeout(r, 2500));
+await page.screenshot({ path: '/downloads/qa-sale-05-result.png' });
+const after = await page.evaluate(() => document.body.innerText.slice(-420).replace(/\n+/g, ' | '));
+console.log('AFTER:', after);
+console.log('EVENTS:', JSON.stringify(events.filter((e) => !e.includes('display/draft')).slice(-6), null, 1));
+await browser.close();

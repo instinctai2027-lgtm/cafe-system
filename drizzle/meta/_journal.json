@@ -204,6 +204,13 @@
       "when": 1798357041221,
       "tag": "0028_waste_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1798357129405,
+      "tag": "0029_stocktakes",
+      "breakpoints": true
     }
   ]
 }

@@ -24,6 +24,7 @@ const NAV = [
   { href: '/admin/dashboard', key: 'nav.dashboard' as const, permission: 'report:read' as const },
   { href: '/admin/orders', key: 'nav.orders' as const, permission: 'order:read' as const },
   { href: '/admin/inventory', key: 'nav.inventory' as const, permission: 'inventory:read' as const },
+  { href: '/admin/stocktake', key: 'nav.stocktake' as const, permission: 'inventory:adjust' as const },
   { href: '/admin/recipes', key: 'nav.recipes' as const, permission: 'menu:manage' as const },
   { href: '/admin/waste', key: 'nav.waste' as const, permission: 'inventory:adjust' as const },
   { href: '/admin/expenses', key: 'nav.expenses' as const, permission: 'expense:read' as const },

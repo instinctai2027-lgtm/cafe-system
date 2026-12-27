@@ -2043,3 +2043,60 @@ export const expenses = pgTable(
 
 export type Expense = typeof expenses.$inferSelect;
 export type NewExpense = typeof expenses.$inferInsert;
+
+/** A stock count: the shelf counted by hand, next to what the books say. */
+export const stocktakeStatusEnum = pgEnum('stocktake_status', ['OPEN', 'CLOSED']);
+
+export const stocktakes = pgTable(
+  'stocktakes',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    tenantId: uuid('tenant_id').notNull(),
+    branchId: uuid('branch_id').notNull(),
+    status: stocktakeStatusEnum('status').notNull().default('OPEN'),
+    note: text('note'),
+    createdByUserId: uuid('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    closedByUserId: uuid('closed_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('stocktakes_branch_idx').on(t.tenantId, t.branchId, t.createdAt),
+    foreignKey({
+      name: 'stocktakes_branch_fk',
+      columns: [t.tenantId, t.branchId],
+      foreignColumns: [branches.tenantId, branches.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+export const stocktakeLines = pgTable(
+  'stocktake_lines',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    tenantId: uuid('tenant_id').notNull(),
+    stocktakeId: uuid('stocktake_id').notNull(),
+    inventoryItemId: uuid('inventory_item_id').notNull(),
+    /** What the books said when the count started. */
+    expectedMilli: integer('expected_milli').notNull().default(0),
+    /** What was actually on the shelf; null until somebody counts it. */
+    countedMilli: integer('counted_milli'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('stocktake_lines_uq').on(t.stocktakeId, t.inventoryItemId),
+    foreignKey({
+      name: 'stocktake_lines_stocktake_fk',
+      columns: [t.stocktakeId],
+      foreignColumns: [stocktakes.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'stocktake_lines_item_fk',
+      columns: [t.inventoryItemId],
+      foreignColumns: [inventoryItems.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+export type Stocktake = typeof stocktakes.$inferSelect;
+export type StocktakeLine = typeof stocktakeLines.$inferSelect;

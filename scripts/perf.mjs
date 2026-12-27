@@ -1,6 +1,6 @@
 const BASE = process.env.BASE ?? 'https://cafe-system-gold.vercel.app';
 async function login(email) {
-  const r = await fetch(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: 'Demo#Pass1' }) });
+  const r = await fetch(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: (process.env.SEED_PASSWORD ?? '') }) });
   return /cms_session=([^;]+)/.exec(r.headers.get('set-cookie') ?? '')?.[1];
 }
 const session = await login('manager.maadi@demo.local');

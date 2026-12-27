@@ -48,7 +48,7 @@ function databaseUrl() {
 const login = await fetch(`${BASE}/api/auth/login`, {
   method: 'POST',
   headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ email: 'waiter.maadi@demo.local', password: 'Demo#Pass1' }),
+  body: JSON.stringify({ email: 'waiter.maadi@demo.local', password: (process.env.SEED_PASSWORD ?? '') }),
 });
 if (!login.ok) throw new Error(`waiter login failed: ${login.status}`);
 const token = /cms_session=([^;]+)/.exec(login.headers.get('set-cookie') ?? '')?.[1];

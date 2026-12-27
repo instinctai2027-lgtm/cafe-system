@@ -3,7 +3,7 @@ async function login(email) {
   const res = await fetch(`${BASE}/api/auth/login`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email, password: 'Demo#Pass1' }),
+    body: JSON.stringify({ email, password: (process.env.SEED_PASSWORD ?? '') }),
   });
   return /cms_session=([^;]+)/.exec(res.headers.get('set-cookie') ?? '')[1];
 }

@@ -42,8 +42,10 @@ variable.
 
 ## Demo logins
 
-All five share the password **`Demo#Pass1`**. Manager PIN (needed for a discount above 10
-percent, and for cancelling a sent order): **`2468`**.
+All five share one demo password, and there is one manager PIN (needed for a discount above
+10 percent and for cancelling a sent order). Neither value is written down here: this
+repository is public. They are set by the seed script, which reads them from
+`SEED_PASSWORD` and `SEED_MANAGER_PIN` in the environment.
 
 - `manager.maadi@demo.local` — branch manager
 - `cashier.maadi@demo.local` — cashier

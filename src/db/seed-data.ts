@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import type { Database } from '@/db';
 import {
@@ -140,9 +141,23 @@ export const SEED = {
   },
 } as const;
 
-export const DEMO_PASSWORD = 'Demo#Pass1';
-export const DEMO_MANAGER_PIN = '2468';
-export const DEMO_CASHIER_PIN = '1357';
+/**
+ * The demo credentials are never written in the repository: it is public.
+ *
+ * A seed run takes them from the environment when they are set, and otherwise
+ * mints fresh ones and prints them once at the end. That way a demo database
+ * left running somewhere has a password nobody can read off GitHub.
+ */
+function demoSecret(name: string, digits = false): string {
+  const fromEnv = process.env[name];
+  if (fromEnv) return fromEnv;
+  if (digits) return String(1000 + Math.floor(Math.random() * 9000));
+  return randomBytes(9).toString('base64url');
+}
+
+export const DEMO_PASSWORD = demoSecret('SEED_PASSWORD');
+export const DEMO_MANAGER_PIN = demoSecret('SEED_MANAGER_PIN', true);
+export const DEMO_CASHIER_PIN = demoSecret('SEED_CASHIER_PIN', true);
 
 export const SEED_QR_TOKENS = {
   maadiT1: 'seed-qr-maadi-table-01-4f8a2c',

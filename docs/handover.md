@@ -39,7 +39,8 @@ npm run dev
 ```
 
 Then open `http://localhost:3000`. The demo logins are in the README; they all use the
-same demo password, and the manager PIN is 2468.
+the same demo password, and one manager PIN. Both come from the seed script's environment
+(`SEED_PASSWORD`, `SEED_MANAGER_PIN`) and are not written down in this repository.
 
 ## Not built, and why
 

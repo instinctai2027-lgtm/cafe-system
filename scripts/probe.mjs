@@ -1,5 +1,5 @@
 const BASE = 'http://127.0.0.1:3100';
-const r = await fetch(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'waiter.maadi@demo.local', password: 'Demo#Pass1' }) });
+const r = await fetch(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'waiter.maadi@demo.local', password: (process.env.SEED_PASSWORD ?? '') }) });
 const token = /cms_session=([^;]+)/.exec(r.headers.get('set-cookie') ?? '')[1];
 const menu = await fetch(`${BASE}/api/menu?branchId=00000000-0000-4000-8000-000000000010`, { headers: { cookie: `cms_session=${token}` } });
 const m = await menu.json();

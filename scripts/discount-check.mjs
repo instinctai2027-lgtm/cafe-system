@@ -5,7 +5,7 @@ async function login(email) {
   const res = await fetch(`${BASE}/api/auth/login`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email, password: 'Demo#Pass1' }),
+    body: JSON.stringify({ email, password: (process.env.SEED_PASSWORD ?? '') }),
   });
   return /cms_session=([^;]+)/.exec(res.headers.get('set-cookie') ?? '')[1];
 }
@@ -46,7 +46,7 @@ console.log('20% without pin:', big.status, (await big.text()).slice(0, 140));
 const withPin = await fetch(`${BASE}/api/orders/${orderId}/discount`, {
   method: 'POST',
   headers,
-  body: JSON.stringify({ kind: 'PERCENT', value: 2000, reason: 'Staff meal', managerPin: '2468' }),
+  body: JSON.stringify({ kind: 'PERCENT', value: 2000, reason: 'Staff meal', managerPin: (process.env.SEED_MANAGER_PIN ?? '') }),
 });
 console.log('20% with pin:', withPin.status, (await withPin.text()).slice(0, 200));
 

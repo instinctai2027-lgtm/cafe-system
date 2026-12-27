@@ -17,7 +17,7 @@ async function login(email) {
   const res = await fetch(`${BASE}/api/auth/login`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', origin: BASE },
-    body: JSON.stringify({ email, password: 'Demo#Pass1' }),
+    body: JSON.stringify({ email, password: (process.env.SEED_PASSWORD ?? '') }),
   });
   const token = /cms_session=([^;]+)/.exec(res.headers.get('set-cookie') ?? '')?.[1];
   check(`login ${email}`, res.status === 200 && Boolean(token), res.status);
@@ -72,14 +72,14 @@ const p2 = await call('POST', `/api/orders/${order.id}/payments`, cashier, { met
 check('split payment cash + card', p1.status === 201 && p2.data?.order?.status === 'PAID', p2.error ?? p1.error);
 
 const refundKey = key();
-const refundBody = { amountMinor: 1000, managerPin: '2468', reason: 'e2e check' };
+const refundBody = { amountMinor: 1000, managerPin: (process.env.SEED_MANAGER_PIN ?? ''), reason: 'e2e check' };
 const r1 = await call('POST', `/api/payments/${p1.data.payment.id}/refund`, manager, refundBody, refundKey);
 const r2 = await call('POST', `/api/payments/${p1.data.payment.id}/refund`, manager, refundBody, refundKey);
 check('refund, and a retry does not refund twice', r1.status === 201 && r1.data.payment.id === r2.data?.payment?.id, r1.error ?? r2.error);
 
 const second = await call('POST', '/api/orders', waiter, { ...orderBody, items: [{ productId: CROISSANT, quantity: 1, modifierIds: [] }] }, key());
 const held = await stock('INV-CROISSANT');
-const cancel = await call('POST', `/api/orders/${second.data.order.id}/status`, manager, { to: 'CANCELLED', managerPin: '2468' });
+const cancel = await call('POST', `/api/orders/${second.data.order.id}/status`, manager, { to: 'CANCELLED', managerPin: (process.env.SEED_MANAGER_PIN ?? '') });
 check('cancel an unpaid order and return stock', cancel.status === 200 && (await stock('INV-CROISSANT')) - held === 1000, cancel.error);
 
 const items = (await call('GET', `/api/inventory?branchId=${BRANCH}`, manager)).data.items;

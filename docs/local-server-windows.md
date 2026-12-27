@@ -47,8 +47,9 @@ rest. One step at a time, in this order.
 6. Start it: `node scripts\local\start.mjs`
 7. Open `http://127.0.0.1:3000` in a browser.
 
-Demo logins after `-Seed`: any demo user with password `Demo#Pass1`, manager PIN
-`2468`. Change them before the cafe uses it for real.
+Demo logins after `-Seed`: any demo user with the password in `SEED_PASSWORD`, and the
+manager PIN in `SEED_MANAGER_PIN`. Both are environment values, never repository ones, and
+they must be changed before the cafe uses it for real.
 
 ## 3. Is it actually working?
 

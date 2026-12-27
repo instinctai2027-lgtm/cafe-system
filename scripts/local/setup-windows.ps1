@@ -90,7 +90,7 @@ if ($Seed) {
   $env:SEED_ALLOW_PRODUCTION = "true"
   npm run db:seed
   if ($LASTEXITCODE -ne 0) { Fail "seed failed" }
-  Ok "demo data seeded (password Demo#Pass1, manager PIN 2468)"
+  Ok "demo data seeded (password and manager PIN are in SEED_PASSWORD / SEED_MANAGER_PIN)"
 }
 
 if ($AutoStart) {

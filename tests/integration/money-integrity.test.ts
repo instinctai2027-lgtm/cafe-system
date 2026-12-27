@@ -8,8 +8,14 @@ import { closeShift, openShift } from '@/server/services/shifts';
 import { transitionOrder } from '@/server/services/transition-order';
 import { db, seed, closeDb, actorFor } from '../helpers/db';
 
+let customerId = '';
 beforeEach(async () => {
   await seed();
+  const [customer] = await db()
+    .insert(customers)
+    .values({ tenantId: SEED.org, name: 'Money Test', phone: '+201099999999', barcode: 'MONEY-TEST' })
+    .returning();
+  customerId = customer!.id;
 });
 afterAll(async () => {
   await closeDb();
@@ -25,6 +31,7 @@ async function order(key: string) {
       source: 'POS',
       serviceType: 'TAKEAWAY',
       status: 'SUBMITTED',
+      customerId,
       items: [{ productId: SEED.products.water, quantity: 2, modifierIds: [] }],
     },
   });
@@ -90,10 +97,7 @@ describe('money integrity', () => {
 
   it('returns a refunded wallet payment to the wallet', async () => {
     const { cashier, order: o } = await order('wallet');
-    const [customer] = await db().insert(customers).values({ tenantId: SEED.org, fullName: 'Wallet Test', phone: '01099999999' }).returning();
-    await db().insert(wallets).values({ tenantId: SEED.org, customerId: customer!.id, balanceMinor: 100_000 });
-    const { orders } = await import('@/db/schema');
-    await db().update(orders).set({ customerId: customer!.id }).where(eq(orders.id, o.id));
+    await db().insert(wallets).values({ tenantId: SEED.org, customerId, balanceMinor: 100_000 });
     const paid = await recordPayment(db(), {
       actor: cashier,
       orderId: o.id,
@@ -101,7 +105,7 @@ describe('money integrity', () => {
       input: { method: 'WALLET', amountMinor: o.totalMinor },
     });
     await refund(paid.payment.id, o.totalMinor);
-    const [wallet] = await db().select().from(wallets).where(eq(wallets.customerId, customer!.id));
+    const [wallet] = await db().select().from(wallets).where(eq(wallets.customerId, customerId));
     expect(wallet!.balanceMinor).toBe(100_000);
   });
 

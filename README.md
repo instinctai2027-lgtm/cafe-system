@@ -127,11 +127,7 @@ deliveries with `FOR UPDATE SKIP LOCKED`. Failures back off and eventually dead-
 they never roll back a sale.
 
 ### Database driver
-Production uses `@neondatabase/serverless` over its WebSocket pool, because order
-creation needs interactive transactions and row locks - the HTTP driver cannot do that.
-Local development and tests use `node-postgres`. Both are exposed as one `Database` type,
-so no service knows which is in play. Use the pooled `-pooler` Neon host in
-`DATABASE_URL` so serverless invocations reuse connections.
+The app connects with node-postgres through `DATABASE_URL`, the same way locally and hosted.
 
 ## 4. API
 
@@ -220,7 +216,7 @@ The exact step-by-step, including the repository name and the env vars by name, 
 
 Free-tier notes: Vercel Hobby is for non-commercial use, so a commercial deployment
 needs a paid plan. Neon Free sleeps when idle; the first request after a pause is slower
-and `@neondatabase/serverless` reconnects transparently. Nothing in this build requires a
+and the pool reconnects on the next request. Nothing in this build requires a
 paid service, a persistent worker or extra infrastructure.
 
 ## 6a. Self-hosted server (one Windows PC)

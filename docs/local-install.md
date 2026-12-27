@@ -1,3 +1,5 @@
+> قاعدة البيانات أصبحت PostgreSQL فقط. راجع docs/REVIEW-AR.md للخطوات الحالية؛ أي ذكر لقاعدة مدمجة هنا قديم.
+
 # تركيب النظام في المقهى (بدون إنترنت)
 
 النظام بيشتغل على جهاز واحد جوه المقهى: قاعدة البيانات والموقع الاتنين على نفس الجهاز،
@@ -38,11 +40,8 @@ sudo ./install.sh --org-name "Zayed Coffee" --branch "Sheikh Zayed" \
 - النسخة اليومية بتتاخد الساعة 3 الفجر: الكاشير بيقف ثواني، والملف بيتحفظ في
   `/opt/cafe/backups`، ولو فيه فلاشة أو هارد متوصل بيتحفظ عليها نسخة تانية.
 - بيتحفظ آخر 30 نسخة، والأقدم بيتشال.
-- نسخة بإيدك: `sudo systemctl stop cafe && cd /opt/cafe/app && node scripts/local/backup-pglite.mjs && sudo systemctl start cafe`
-- استعادة: `sudo systemctl stop cafe && node scripts/local/restore-pglite.mjs <الملف> data/pgdata && sudo systemctl start cafe`
-- اختبار إن النسخة بترجع فعلًا: `node scripts/local/restore-test.mjs` — بيرجّع أحدث نسخة في
-  مجلد مؤقت، بيشغّل التطبيق عليها على بورت لوحده، ويتأكد إن الدخول شغال والطلبات والورديات
-  اللي قبل النسخة موجودة. القاعدة الحقيقية مش بتتلمس.
+- نسخة بإيدك: `cd /opt/cafe/app && npm run local:backup`
+- استعادة: `npm run local:restore -- <الملف> --yes`
 
 ## لو النت مقفول
 

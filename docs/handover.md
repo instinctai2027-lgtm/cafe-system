@@ -35,10 +35,16 @@ Three steps, once the code is on the machine and Postgres is running:
 npm install
 npm run db:migrate
 npm run db:seed
-npm run dev
+npm run build          # once, and again after any code change
+npm run local:start    # serves the built app on 3000
 ```
 
-Then open `http://localhost:3000`. The demo logins are in the README; they all use the
+Then open `http://localhost:3000`.
+
+`npm run dev` is for working on the code, never for using the system: it compiles each
+screen the first time somebody opens it, so the first visit to the till or the admin pages
+takes seconds, and every reload re-renders on the server. The built app answers in
+milliseconds and is what `npm run local:start` serves. The demo logins are in the README; they all use the
 the same demo password, and one manager PIN. Both come from the seed script's environment
 (`SEED_PASSWORD`, `SEED_MANAGER_PIN`) and are not written down in this repository.
 

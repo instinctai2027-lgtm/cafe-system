@@ -1,6 +1,7 @@
 import { getDb } from '@/db';
 import { requireActorFromRequest } from '@/server/auth/actor';
 import { updateCategory } from '@/server/services/menu-create';
+import { deleteCategory } from '@/server/services/menu-admin';
 import { jsonOk, parseBody, readJson, route } from '@/server/http/api';
 import { z } from 'zod';
 
@@ -22,4 +23,12 @@ export const PATCH = route(async (request: Request, context: { params: Promise<{
   const db = getDb();
   const actor = await requireActorFromRequest(db, request);
   return jsonOk(await updateCategory(db, { actor, categoryId, ...input }));
+});
+
+export const DELETE = route(async (request: Request, context: { params: Promise<{ categoryId: string }> }) => {
+  const { categoryId } = await context.params;
+  const db = getDb();
+  const actor = await requireActorFromRequest(db, request);
+  const branchId = new URL(request.url).searchParams.get('branchId') ?? undefined;
+  return jsonOk(await deleteCategory(db, { actor, branchId, categoryId }));
 });

@@ -75,6 +75,8 @@ export interface PriceOrderParams {
   readonly products: ReadonlyMap<string, MenuProductContext>;
   readonly modifiers: ReadonlyMap<string, ModifierContext>;
   readonly groups: ReadonlyMap<string, ModifierGroupContext>;
+  /** `${productId}:${modifierId}` -> the price this product gives the option. */
+  readonly modifierPrices?: ReadonlyMap<string, number>;
   readonly taxRateBp: number;
   readonly serviceChargeBp: number;
 }
@@ -105,6 +107,7 @@ export function priceOrder(params: PriceOrderParams): PricedOrder {
       groups: params.groups,
       modifierIds: line.modifierIds,
       modifiers: params.modifiers,
+      prices: params.modifierPrices,
       lineIndex: index,
     });
 
@@ -148,6 +151,7 @@ interface ResolveModifiersParams {
   readonly groups: ReadonlyMap<string, ModifierGroupContext>;
   readonly modifierIds: readonly string[];
   readonly modifiers: ReadonlyMap<string, ModifierContext>;
+  readonly prices?: ReadonlyMap<string, number>;
   readonly lineIndex: number;
 }
 
@@ -189,7 +193,7 @@ function resolveModifiers(params: ResolveModifiersParams): ModifierSnapshot[] {
       groupId: modifier.groupId,
       groupName: group.name,
       name: modifier.name,
-      priceDeltaMinor: modifier.priceDeltaMinor,
+      priceDeltaMinor: params.prices?.get(`${product.productId}:${modifier.modifierId}`) ?? modifier.priceDeltaMinor,
     });
   }
 

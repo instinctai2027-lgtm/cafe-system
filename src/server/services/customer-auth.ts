@@ -92,6 +92,8 @@ export interface VerifyOtpInput {
   readonly tenantId: string;
   readonly phone: string;
   readonly code: string;
+  /** Asked for on the first sign-in of a phone that has no account yet. */
+  readonly name?: string | null;
   readonly ip: string | null;
   readonly userAgent: string | null;
 }
@@ -115,6 +117,7 @@ async function findOrCreateCustomer(
   db: Database,
   tenantId: string,
   phone: string,
+  name: string,
 ): Promise<{ id: string; name: string; barcode: string }> {
   const existing = await db
     .select({ id: customers.id, name: customers.name, barcode: customers.barcode })
@@ -129,7 +132,7 @@ async function findOrCreateCustomer(
     .values({
       tenantId,
       phone,
-      name: `عميل ${phone.slice(-4)}`,
+      name,
       barcode,
     })
     .onConflictDoNothing({ target: [customers.tenantId, customers.phone] })
@@ -150,6 +153,21 @@ async function findOrCreateCustomer(
 export async function verifyOtp(db: Database, input: VerifyOtpInput): Promise<CustomerSession> {
   const phone = normalizeEgyptianPhone(input.phone);
   if (!phone) throw errors.customerPhoneInvalid();
+
+  /**
+   * A phone with no account yet needs a name before the account exists.
+   *
+   * The check sits after the code is verified and before it is consumed: a wrong
+   * code still counts as an attempt and gets the code error, while a right code
+   * leaves the door open for the screen to ask the name and send the same code
+   * again. Nothing is created in between.
+   */
+  const typedName = input.name?.trim() ?? '';
+  const known = await db
+    .select({ id: customers.id })
+    .from(customers)
+    .where(and(eq(customers.tenantId, input.tenantId), eq(customers.phone, phone)))
+    .limit(1);
 
   const rows = await db
     .select()
@@ -184,6 +202,11 @@ export async function verifyOtp(db: Database, input: VerifyOtpInput): Promise<Cu
   const matches = await verifySecret(input.code, otp.codeHash);
   if (!matches) throw errors.invalidCredentials('That code is not correct.');
 
+  if (known.length === 0) {
+    if (typedName.length < 2) throw errors.customerNameRequired();
+    if (typedName.length > 120) throw errors.customerNameInvalid();
+  }
+
   // Consume first: a code that verified once must never verify again, even if
   // two requests arrive together.
   const consumed = await db
@@ -193,7 +216,7 @@ export async function verifyOtp(db: Database, input: VerifyOtpInput): Promise<Cu
     .returning({ id: customerOtps.id });
   if (!consumed[0]) throw errors.invalidCredentials('That code was already used.');
 
-  const customer = await findOrCreateCustomer(db, input.tenantId, phone);
+  const customer = await findOrCreateCustomer(db, input.tenantId, phone, typedName);
 
   const token = randomBytes(32).toString('base64url');
   const expiresAt = new Date(Date.now() + CUSTOMER_SESSION_DAYS * 24 * 60 * 60 * 1000);

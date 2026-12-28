@@ -12,22 +12,22 @@ const menuImageHosts = (process.env.MENU_IMAGE_HOSTS ?? '')
   .map((host) => host.trim())
   .filter(Boolean);
 
-const imgSrc = ["'self'", 'data:', 'blob:', ...menuImageHosts.map((host) => `https://${host}`)].join(' ');
-
+/**
+ * The Content-Security-Policy is set per request in `src/middleware.ts`, because
+ * it carries a nonce: a static header cannot name the nonce of the page being
+ * served, and `'unsafe-inline'` would make the policy decorative.
+ */
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  // `pg` is a native-ish package used only on the Node runtime for local/self-hosted
-  // Postgres. Keeping it external stops Next from trying to bundle it.
-  // `@electric-sql/pglite` ships a WebAssembly build and resolves its own files at
-  // runtime; bundling it breaks those paths, so it stays external like `pg`.
+  // `pg` stays external: it is used only on the Node runtime.
   // A self-contained server folder for the cafe's own machine: the offline bundle
   // ships that folder instead of the whole dependency tree.
   output: 'standalone',
-  serverExternalPackages: ['pg', '@electric-sql/pglite'],
-  // Types and lint are checked by `npx tsc --noEmit` and eslint on their own; running
-  // them again inside the build only doubles the wait on a slow machine.
-  typescript: { ignoreBuildErrors: true },
+  serverExternalPackages: ['pg'],
+  // Lint is checked on its own; types are not skipped: a build that ignores a
+  // type error ships a screen that throws at runtime, which is exactly how the
+  // menu screen once shipped with an undefined `index`.
   eslint: { ignoreDuringBuilds: true },
   images: {
     // Menu images can come from local files under /public or from hosts the tenant
@@ -45,20 +45,6 @@ const nextConfig: NextConfig = {
           { key: 'X-Frame-Options', value: 'DENY' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
-          {
-            key: 'Content-Security-Policy',
-            value: [
-              "default-src 'self'",
-              "script-src 'self' 'unsafe-inline'",
-              "style-src 'self' 'unsafe-inline'",
-              `img-src ${imgSrc}`,
-              "font-src 'self' data:",
-              "connect-src 'self'",
-              "frame-ancestors 'none'",
-              "base-uri 'self'",
-              "form-action 'self'",
-            ].join('; '),
-          },
         ],
       },
     ];

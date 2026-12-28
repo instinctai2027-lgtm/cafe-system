@@ -1,3 +1,4 @@
+import { isSealed, openSecret, sealSecret } from './secrets';
 import { eq } from 'drizzle-orm';
 import type { Database } from '@/db';
 import { messagingSettings } from '@/db/schema';
@@ -59,6 +60,11 @@ export interface MessagingSettingsView {
   readonly evolutionInstance: string | null;
   /** True when a key is stored; the key itself never leaves the server. */
   readonly evolutionApiKeySet: boolean;
+  /**
+   * True when that key is encrypted at rest. False means MESSAGING_KEY_SECRET is
+   * not set on this machine and the key is sitting in the database as typed.
+   */
+  readonly evolutionApiKeyProtected: boolean;
   readonly dryRun: boolean;
   readonly testRecipients: readonly string[];
 }
@@ -70,6 +76,7 @@ export function toSettingsView(row: typeof messagingSettings.$inferSelect | null
     evolutionBaseUrl: row?.evolutionBaseUrl ?? null,
     evolutionInstance: row?.evolutionInstance ?? null,
     evolutionApiKeySet: Boolean(row?.evolutionApiKey),
+    evolutionApiKeyProtected: isSealed(row?.evolutionApiKey),
     dryRun: row?.dryRun ?? true,
     testRecipients: row?.testRecipients ?? [],
   };
@@ -98,6 +105,12 @@ export async function sendMessage(
   if (!settings.evolutionBaseUrl || !settings.evolutionInstance || !settings.evolutionApiKey) {
     return { outcome: 'SKIPPED', reason: 'whatsapp_incomplete' };
   }
+  // A key that cannot be opened means the secret changed since it was saved; say
+  // so instead of sending with a token that cannot work.
+  const apiKey = openSecret(settings.evolutionApiKey);
+  if (!apiKey) {
+    return { outcome: 'SKIPPED', reason: 'whatsapp_key_unreadable' };
+  }
   if (settings.dryRun && !params.allowInDryRun) {
     return { outcome: 'SKIPPED', reason: 'dry_run' };
   }
@@ -106,7 +119,7 @@ export async function sendMessage(
     config: {
       baseUrl: settings.evolutionBaseUrl,
       instance: settings.evolutionInstance,
-      apiKey: settings.evolutionApiKey,
+      apiKey,
     },
     to: params.to,
     text: params.text,
@@ -145,7 +158,11 @@ export async function updateMessagingSettings(
     patch.evolutionBaseUrl = params.evolutionBaseUrl ? params.evolutionBaseUrl.replace(/\/+$/, '') : null;
   }
   if (params.evolutionInstance !== undefined) patch.evolutionInstance = params.evolutionInstance || null;
-  if (params.evolutionApiKey !== undefined) patch.evolutionApiKey = params.evolutionApiKey || null;
+  if (params.evolutionApiKey !== undefined) {
+    // Encrypted with MESSAGING_KEY_SECRET when it is set; stored as typed when it
+    // is not, and the screen says which of the two happened.
+    patch.evolutionApiKey = params.evolutionApiKey ? sealSecret(params.evolutionApiKey) : null;
+  }
   if (params.dryRun !== undefined) patch.dryRun = params.dryRun;
   if (params.testRecipients !== undefined) patch.testRecipients = params.testRecipients;
 

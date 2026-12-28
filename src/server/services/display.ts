@@ -1,7 +1,7 @@
 import { and, asc, desc, eq } from 'drizzle-orm';
 
 import type { Db } from '@/db';
-import { branches, displayState, orderItems, orders, organizations, users } from '@/db/schema';
+import { branches, displayState, managerCalls, orderItems, orders, organizations, users } from '@/db/schema';
 import { assertBranchAccess } from '@/server/auth/actor';
 import { requirePermission } from '@/server/auth/permissions';
 import type { SessionActor } from '@/server/auth/session';
@@ -164,6 +164,11 @@ export interface DisplayView {
   readonly hideAfter: string | null;
   /** What the till is ringing up right now, before the order is sent. */
   readonly draft: DisplayDraft | null;
+  /**
+   * A manager call this counter made and nobody has answered yet. The screen
+   * behind the customer says so, in red, until it is answered or withdrawn.
+   */
+  readonly managerCall: { id: string; calledAt: string; calledByName: string } | null;
 }
 
 /**
@@ -210,13 +215,18 @@ const FINISHED_STATUSES = new Set(['PAID', 'SERVED', 'CANCELLED', 'VOID']);
  * How long a finished order stays on the screen before it clears itself.
  *
  * The customer still needs to read the total and the change, so the screen does
- * not snap away the moment the cashier takes the money; it holds for ten seconds
+ * not snap away the moment the cashier takes the money; it holds for five seconds
  * and then returns to the welcome state without anyone touching it. A new order
  * takes over immediately, because that is what the next customer is waiting for.
+ * Five rather than ten because the queue moves faster than the reading does, and
+ * the number stays settable from DISPLAY_HOLD_SECONDS for a cafe that wants it
+ * back.
  */
-function finishedHoldMs(): number {
-  const seconds = Number.parseInt(process.env.DISPLAY_HOLD_SECONDS ?? '10', 10);
-  return (Number.isFinite(seconds) && seconds >= 0 ? seconds : 10) * 1000;
+const DEFAULT_HOLD_SECONDS = 5;
+
+export function finishedHoldMs(): number {
+  const seconds = Number.parseInt(process.env.DISPLAY_HOLD_SECONDS ?? String(DEFAULT_HOLD_SECONDS), 10);
+  return (Number.isFinite(seconds) && seconds >= 0 ? seconds : DEFAULT_HOLD_SECONDS) * 1000;
 }
 
 /**
@@ -245,6 +255,7 @@ export async function getDisplayView(
     .limit(1);
 
   const identity = await loadIdentity(db, params);
+  const managerCall = await openManagerCall(db, params);
   const pointer = state[0];
   if (!pointer?.orderId) {
     const draft = (pointer?.draft as DisplayDraft | null) ?? null;
@@ -260,6 +271,7 @@ export async function getDisplayView(
       hideAfter: null,
       payment,
       draft,
+      managerCall,
     };
   }
 
@@ -287,7 +299,7 @@ export async function getDisplayView(
     .limit(1);
 
   const order = rows[0];
-  if (!order) return { ...identity, publishedAt: null, order: null, hideAfter: null, payment: null, draft: null };
+  if (!order) return { ...identity, publishedAt: null, order: null, hideAfter: null, payment: null, draft: null, managerCall };
 
   /*
    * A finished order clears itself. Without this the screen keeps the last
@@ -299,7 +311,7 @@ export async function getDisplayView(
     const clearsAt = new Date(order.updatedAt.getTime() + finishedHoldMs());
     if (Date.now() >= clearsAt.getTime()) {
       await clearDisplayPointer(db, params, pointer.orderId, pointer.userId);
-      return { ...identity, publishedAt: null, order: null, hideAfter: null, payment: null, draft: null };
+      return { ...identity, publishedAt: null, order: null, hideAfter: null, payment: null, draft: null, managerCall };
     }
     hideAfter = clearsAt.toISOString();
   }
@@ -339,6 +351,7 @@ export async function getDisplayView(
     hideAfter,
     draft: null,
     payment,
+    managerCall,
     order: {
       orderNumber: order.orderNumber,
       currency: order.currency,
@@ -360,6 +373,37 @@ export async function getDisplayView(
 }
 
 /**
+ * The manager call this counter made and nobody has answered.
+ *
+ * It is scoped to the cashier whose screen this is, so the display behind one
+ * till never announces a call made at the other end of the branch.
+ */
+async function openManagerCall(
+  db: Db,
+  params: { branchId: string; userId: string },
+): Promise<DisplayView['managerCall']> {
+  const rows = await db
+    .select({
+      id: managerCalls.id,
+      createdAt: managerCalls.createdAt,
+      calledByName: managerCalls.calledByName,
+    })
+    .from(managerCalls)
+    .where(
+      and(
+        eq(managerCalls.branchId, params.branchId),
+        eq(managerCalls.calledByUserId, params.userId),
+        eq(managerCalls.status, 'OPEN'),
+      ),
+    )
+    .orderBy(desc(managerCalls.createdAt))
+    .limit(1);
+  const call = rows[0];
+  if (!call) return null;
+  return { id: call.id, calledAt: call.createdAt.toISOString(), calledByName: call.calledByName };
+}
+
+/**
  * Drops the pointer to a finished order.
  *
  * Conditional on the pointer still being the same order, so a cashier who
@@ -373,7 +417,9 @@ async function clearDisplayPointer(
 ): Promise<void> {
   await db
     .update(displayState)
-    .set({ orderId: null, updatedAt: new Date() })
+    // The draft and the payment mode go with the pointer: leaving them behind is
+    // how a paid order's screen came back to "send the money" after the thanks.
+    .set({ orderId: null, draft: null, paymentMode: null, updatedAt: new Date() })
     .where(
       and(
         eq(displayState.branchId, params.branchId),

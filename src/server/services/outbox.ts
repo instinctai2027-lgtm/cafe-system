@@ -14,6 +14,8 @@ import { outboxEvents } from '@/db/schema';
 export type OutboxEventType =
   | 'order.created'
   | 'order.status_changed'
+  /** An order already sent was changed at the till: the kitchen ticket is stale. */
+  | 'order.edited'
   | 'order.ready'
   | 'order.paid'
   | 'order.cancelled'

@@ -5,7 +5,7 @@ async function login(email) {
   const res = await fetch(`${BASE}/api/auth/login`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email, password: 'Demo#Pass1' }),
+    body: JSON.stringify({ email, password: (process.env.SEED_PASSWORD ?? '') }),
   });
   const raw = res.headers.get('set-cookie') ?? '';
   return /cms_session=([^;]+)/.exec(raw)[1];
@@ -20,7 +20,7 @@ const created = await fetch(`${BASE}/api/admin/people`, {
   body: JSON.stringify({
     email: 'smoke.barista@demo.local',
     fullName: 'Smoke Barista',
-    password: 'Demo#Pass1',
+    password: (process.env.SEED_PASSWORD ?? ''),
     roleCode: 'BARISTA',
     branchId: '00000000-0000-4000-8000-000000000010',
   }),
@@ -34,7 +34,7 @@ const dup = await fetch(`${BASE}/api/admin/people`, {
   body: JSON.stringify({
     email: 'smoke.barista@demo.local',
     fullName: 'Smoke Barista',
-    password: 'Demo#Pass1',
+    password: (process.env.SEED_PASSWORD ?? ''),
     roleCode: 'BARISTA',
     branchId: '00000000-0000-4000-8000-000000000010',
   }),

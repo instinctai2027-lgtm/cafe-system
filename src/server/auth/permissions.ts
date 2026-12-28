@@ -15,6 +15,8 @@ export type Permission =
   | 'order:create'
   | 'order:read'
   | 'order:submit'
+  /** Changing the items of an order that is already sent, without a PIN. */
+  | 'order:edit'
   | 'order:serve'
   | 'order:cancel'
   | 'order:pay'
@@ -45,6 +47,7 @@ export type Permission =
 const BRANCH_OPERATIONS: readonly Permission[] = [
   'customer:read',
   'order:create',
+  'order:edit',
   'order:read',
   'order:submit',
   'order:serve',
@@ -112,6 +115,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<RoleCode, readonly Permission[]>>
   CASHIER: [
     'customer:read',
     'order:create',
+    'order:edit',
     'order:read',
     'order:submit',
     'order:pay',
@@ -131,6 +135,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<RoleCode, readonly Permission[]>>
   WAITER: [
     'customer:read',
     'order:create',
+    'order:edit',
     'order:read',
     'order:submit',
     'order:serve',

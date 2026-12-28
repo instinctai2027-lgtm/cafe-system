@@ -2,7 +2,7 @@ import puppeteer from 'puppeteer-core';
 const BASE = 'https://cafe-system-gold.vercel.app';
 const BRANCH = '00000000-0000-4000-8000-000000000010';
 async function login(email) {
-  const r = await fetch(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: 'Demo#Pass1' }) });
+  const r = await fetch(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: (process.env.SEED_PASSWORD ?? '') }) });
   const c = /cms_session=([^;]+)/.exec(r.headers.get('set-cookie') ?? '');
   return c ? c[1] : null;
 }

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ORDER_SOURCES, ORDER_STATUSES, SERVICE_TYPES } from '@/lib/orders/types';
+import { ORDER_SOURCES, ORDER_STATUSES, SERVICE_TYPES, STATIONS } from '@/lib/orders/types';
 
 /**
  * Request validation.
@@ -49,6 +49,25 @@ const orderBaseSchema = z
   })
   .strict();
 
+/**
+ * Editing an order that is already sent.
+ *
+ * Same items shape as creation, so the till sends what it already builds. The
+ * optional `version` is the order's version when the screen opened it: if another
+ * till edited the same bill in between, the edit is refused instead of quietly
+ * overwriting somebody else's change.
+ */
+export const editOrderSchema = z
+  .object({
+    items: z.array(orderItemInputSchema).min(1).max(60),
+    notes: z.string().trim().max(500).nullable().optional(),
+    expectedTotalMinor: z.number().int().min(0).nullable().optional(),
+    version: z.number().int().min(1).optional(),
+  })
+  .strict();
+
+export type EditOrderInput = z.infer<typeof editOrderSchema>;
+
 export const createOrderSchema = orderBaseSchema
   .extend({
     branchId: z.string().uuid(),
@@ -79,8 +98,17 @@ export const createWebsiteOrderSchema = orderBaseSchema
   .extend({
     branchId: z.string().uuid(),
     source: z.literal('WEBSITE').default('WEBSITE'),
-    /** Cash at the counter for now; the wallet is added when the payment flow lands. */
-    paymentMethod: z.enum(['CASH']).default('CASH'),
+    /**
+     * How the customer is paying on their own page.
+     *
+     * CARD is a placeholder in this build: no gateway is connected, so the choice
+     * is kept and the money is taken at the counter.
+     */
+    paymentMethod: z.enum(['CASH', 'WALLET', 'CARD']).default('CASH'),
+    /** A manager-issued code the customer typed on the checkout. */
+    discountCode: z.string().trim().max(40).nullable().optional(),
+    /** Points the customer chose to spend; the server caps them. */
+    pointsToRedeem: z.number().int().min(0).max(1_000_000).nullable().optional(),
   })
   .strict();
 
@@ -106,7 +134,16 @@ export type TransitionOrderInput = z.infer<typeof transitionOrderSchema>;
 
 export const updateItemStatusSchema = z
   .object({
-    status: z.enum(['IN_PREP', 'READY', 'SERVED', 'CANCELLED']),
+    // Delivery is one act for the whole order: a station starts and finishes
+    // lines, it never hands one cup over on its own.
+    status: z.enum(['IN_PREP', 'READY', 'CANCELLED']),
+  })
+  .strict();
+
+export const updateStationStatusSchema = z
+  .object({
+    station: z.enum(['KITCHEN', 'BAR', 'BAKERY']),
+    status: z.enum(['IN_PREP', 'READY']),
   })
   .strict();
 
@@ -127,7 +164,24 @@ export const listOrdersQuerySchema = z
           : undefined,
       ),
     since: z.string().datetime().optional(),
-    station: z.enum(['KITCHEN', 'BAR', 'BAKERY', 'NONE']).optional(),
+    /** Orders every station has finished and nobody has handed over yet. */
+    readyToDeliver: z
+      .string()
+      .optional()
+      .transform((value) => value === '1' || value === 'true'),
+    station: z
+      .string()
+      .optional()
+      .transform((value) =>
+        value
+          ? value
+              .split(',')
+              .map((entry) => entry.trim().toUpperCase())
+              .filter((entry): entry is (typeof STATIONS)[number] =>
+                (STATIONS as readonly string[]).includes(entry),
+              )
+          : undefined,
+      ),
     limit: z.coerce.number().int().min(1).max(100).default(50),
   })
   .strict();

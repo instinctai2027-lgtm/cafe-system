@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { SEED } from '@/db/seed-data';
 import { discountCodes, discountCodeRedemptions, orders } from '@/db/schema';
 import { createStaffOrder } from '@/server/services/create-order';
@@ -146,5 +146,44 @@ describe('discount codes', () => {
 
     const untouched = (await db().select().from(orders).where(eq(orders.id, created.order.id)).limit(1))[0]!;
     expect(untouched.discountMinor).toBe(0);
+  });
+
+  it('previews the same amount on the till subtotal that the sale then charges', async () => {
+    // The till checks the code before the order exists, so the preview is worked
+    // out on the subtotal it has rung up. If the two disagreed, the customer would
+    // be told one price and charged another.
+    const cashier = await actorFor('cashier.maadi@demo.local');
+    const code = await makeCode({ kind: 'AMOUNT', value: 1500 });
+    const created = await order();
+
+    const beforeOrder = await previewDiscountCode(db(), {
+      actor: cashier,
+      code: code.code,
+      subtotalMinor: created.order.subtotalMinor,
+    });
+    const onOrder = await previewDiscountCode(db(), {
+      actor: cashier,
+      code: code.code,
+      orderId: created.order.id,
+    });
+    expect(beforeOrder.appliesMinor).toBe(onOrder.appliesMinor);
+    expect(beforeOrder.appliesMinor).toBe(Math.min(1500, created.order.subtotalMinor));
+  });
+
+  it('says which rule stopped a code, so the counter can explain it', async () => {
+    const cashier = await actorFor('cashier.maadi@demo.local');
+    await expect(
+      previewDiscountCode(db(), { actor: cashier, code: 'NOPE123', subtotalMinor: 5000 }),
+    ).rejects.toMatchObject({ details: [{ field: 'DISCOUNT_NOT_FOUND' }] });
+
+    // A code cannot be created already expired, so it is aged after the fact.
+    const expired = await makeCode();
+    await db()
+      .update(discountCodes)
+      .set({ expiresAt: new Date(Date.now() - 60_000) })
+      .where(eq(discountCodes.id, expired.id));
+    await expect(
+      previewDiscountCode(db(), { actor: cashier, code: expired.code, subtotalMinor: 5000 }),
+    ).rejects.toMatchObject({ details: [{ field: 'DISCOUNT_EXPIRED' }] });
   });
 });

@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect } from 'react';
 import { useI18n } from '@/lib/i18n/client';
 
@@ -36,9 +37,9 @@ export default function ErrorBoundary({
         >
           {t('error.retry')}
         </button>
-        <a href="/" className="rounded-lg border border-neutral-300 px-4 py-2 text-sm font-medium">
+        <Link href="/" className="rounded-lg border border-neutral-300 px-4 py-2 text-sm font-medium">
           {t('error.home')}
-        </a>
+        </Link>
       </div>
       {error.digest ? (
         <p className="text-[11px] text-neutral-400" dir="ltr">

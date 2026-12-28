@@ -23,6 +23,7 @@ export const POST = route(async (request: Request, context: { params: Promise<{ 
     actor,
     paymentId,
     input,
+    idempotencyKey: request.headers.get('idempotency-key')?.trim().slice(0, 64) || null,
     meta: { ip: clientIp(request), userAgent: request.headers.get('user-agent') },
   });
   return jsonOk({ payment: result.payment, refundedMinor: result.refundedMinor }, { status: 201 });

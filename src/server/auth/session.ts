@@ -143,13 +143,21 @@ export function serializeSessionCookie(token: string, expiresAt: Date): string {
     `Expires=${expiresAt.toUTCString()}`,
     `Max-Age=${Math.max(0, Math.floor((expiresAt.getTime() - Date.now()) / 1000))}`,
   ];
-  if (process.env.NODE_ENV === 'production') parts.push('Secure');
+  if (secureCookies()) parts.push('Secure');
   return parts.join('; ');
+}
+
+/**
+ * Browsers drop a Secure cookie received over plain HTTP from anything but
+ * localhost. A cafe serving its tablets on the LAN without TLS must say so.
+ */
+function secureCookies(): boolean {
+  return process.env.NODE_ENV === 'production' && process.env.COOKIE_SECURE !== 'false';
 }
 
 export function serializeClearedSessionCookie(): string {
   const parts = [`${SESSION_COOKIE}=`, 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0'];
-  if (process.env.NODE_ENV === 'production') parts.push('Secure');
+  if (secureCookies()) parts.push('Secure');
   return parts.join('; ');
 }
 

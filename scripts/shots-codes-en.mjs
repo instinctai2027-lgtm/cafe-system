@@ -1,6 +1,6 @@
 import puppeteer from 'puppeteer-core';
 const BASE='http://127.0.0.1:3100';
-async function login(email){const r=await fetch(`${BASE}/api/auth/login`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email,password:'Demo#Pass1'})});return /cms_session=([^;]+)/.exec(r.headers.get('set-cookie')??'')[1];}
+async function login(email){const r=await fetch(`${BASE}/api/auth/login`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email,password:(process.env.SEED_PASSWORD ?? '')})});return /cms_session=([^;]+)/.exec(r.headers.get('set-cookie')??'')[1];}
 const manager=await login('manager.maadi@demo.local');
 const cashier=await login('cashier.maadi@demo.local');
 const waiter=await login('waiter.maadi@demo.local');

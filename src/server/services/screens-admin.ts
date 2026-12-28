@@ -7,6 +7,7 @@ import { assertCan, assertBranchAccess, resolveTenantScope } from '@/server/auth
 import type { SessionActor } from '@/server/auth/session';
 import { errors } from '@/server/errors';
 import { writeAuditLog } from './audit';
+import { displayPath, pickupPath, tablePath } from '@/lib/short-link';
 
 /**
  * The screens and codes a branch runs on: each cashier's customer display, the
@@ -49,7 +50,7 @@ export async function listScreens(db: Db, actor: SessionActor): Promise<BranchSc
   const tenantId = resolveTenantScope(actor, actor.tenantId);
 
   const branchRows = await db
-    .select({ id: branches.id, name: branches.name, kioskToken: branches.kioskToken })
+    .select({ id: branches.id, name: branches.name, code: branches.code, kioskToken: branches.kioskToken })
     .from(branches)
     .where(and(eq(branches.tenantId, tenantId), eq(branches.isActive, true)))
     .orderBy(asc(branches.name));
@@ -98,17 +99,17 @@ export async function listScreens(db: Db, actor: SessionActor): Promise<BranchSc
           id: branch.id,
           label: 'شاشة الاستلام',
           detail: branch.name,
-          path: `/pickup/${branch.kioskToken}`,
+          path: pickupPath(branch.kioskToken),
         }
       : null,
     displays: displayRows
-      .filter((row) => row.branchId === branch.id && row.displayToken)
+      .filter((row): row is typeof row & { displayToken: string } => row.branchId === branch.id && Boolean(row.displayToken))
       .map((row) => ({
         kind: 'display' as const,
         id: row.userId,
         label: row.fullName,
         detail: row.email,
-        path: `/display/${row.displayToken}`,
+        path: displayPath(row.displayToken),
       })),
     tables: tableRows
       .filter((row) => row.branchId === branch.id)
@@ -117,7 +118,7 @@ export async function listScreens(db: Db, actor: SessionActor): Promise<BranchSc
         id: row.id,
         label: row.tableNumber,
         detail: row.zone ?? '',
-        path: `/order/${row.qrToken}`,
+        path: tablePath({ code: branch.code, name: branch.name, id: branch.id }, row.tableNumber),
       })),
   }));
 }

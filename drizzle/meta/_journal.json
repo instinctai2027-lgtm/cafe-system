@@ -194,22 +194,43 @@
     {
       "idx": 27,
       "version": "7",
-      "when": 1798357004242,
+      "when": 1798513050668,
       "tag": "0027_expenses",
       "breakpoints": true
     },
     {
       "idx": 28,
       "version": "7",
-      "when": 1798357041221,
+      "when": 1798513050669,
       "tag": "0028_waste_kind",
       "breakpoints": true
     },
     {
       "idx": 29,
       "version": "7",
-      "when": 1798357129405,
+      "when": 1798513050670,
       "tag": "0029_stocktakes",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1798513050671,
+      "tag": "0030_order_edits",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798513050672,
+      "tag": "0031_delivery_scan",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798513050673,
+      "tag": "0032_product_modifier_prices",
       "breakpoints": true
     }
   ]

@@ -110,7 +110,6 @@ export function useOutbox() {
       await refresh();
       const after = await storage.get(entry.id);
       if (!after || after.status === 'sent') {
-        const sent = after?.status === 'sent';
         return { status: 'sent', orderNumber: null };
       }
       if (after.status === 'pending' || after.status === 'sending') {

@@ -13,6 +13,7 @@ import {
 } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import { loadEnvFiles } from '@/lib/load-env';
+import { seedChoices } from './choices';
 import type { SessionActor } from '@/server/auth/session';
 import type { RoleCode } from '@/server/auth/permissions';
 
@@ -24,7 +25,7 @@ export function db(): Database {
   if (!handle) {
     const url = process.env.TEST_DATABASE_URL;
     if (!url) throw new Error('TEST_DATABASE_URL is not set');
-    handle = createDbHandle(url, 'pg');
+    handle = createDbHandle(url);
   }
   return handle.db;
 }
@@ -33,7 +34,9 @@ export async function seed(): Promise<SeedSummary> {
   // Rate-limit counters are per bucket and survive a reseed, so clear them: one
   // file's PIN attempts must not decide whether another file is throttled.
   await db().delete(rateLimits);
-  return seedDemoData(db());
+  const summary = await seedDemoData(db());
+  await seedChoices(db());
+  return summary;
 }
 
 export async function closeDb(): Promise<void> {

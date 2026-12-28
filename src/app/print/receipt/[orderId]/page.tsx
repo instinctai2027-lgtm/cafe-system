@@ -1,5 +1,6 @@
 import { getDb } from '@/db';
-import { and, desc, eq } from 'drizzle-orm';
+import { isSettled } from '@/server/services/settled';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import QRCode from 'qrcode';
 import { headers } from 'next/headers';
 import { branches, diningTables, organizations, payments, users } from '@/db/schema';
@@ -8,6 +9,8 @@ import { customerBaseUrl } from '@/lib/public-url';
 import { readPublicLink } from '@/server/services/public-link';
 import { getOrderForActor } from '@/server/services/orders-read';
 import { PrintOnLoad } from './print-on-load';
+import { OrderBarcode } from '@/components/order-barcode';
+import { orderStatusToken } from '@/lib/order-token';
 
 export const dynamic = 'force-dynamic';
 
@@ -76,18 +79,19 @@ export default async function ReceiptPage({ params }: { params: Promise<{ orderI
   const paidRows = await db
     .select({ method: payments.method })
     .from(payments)
-    .where(and(eq(payments.orderId, order.id), eq(payments.status, 'COMPLETED')))
+    .where(and(eq(payments.orderId, order.id), isSettled(), isNull(payments.refundOfPaymentId)))
     .orderBy(desc(payments.createdAt))
     .limit(1);
   const paid = paidRows[0];
 
-  // A table receipt opens that table's own order page. A takeaway receipt has no
-  // table, so it opens the branch's public page instead - every receipt carries a
-  // code the customer can actually use.
+  // Every receipt opens THAT order's status page: the token carries the order id
+  // and is signed, so the customer sees their own order and nothing else. The
+  // table's menu is still one tap away from there.
   const headerRows = await headers();
   const host = headerRows.get('x-forwarded-host') ?? headerRows.get('host') ?? '';
   const proto = headerRows.get('x-forwarded-proto') ?? 'https';
-  const qrPath = table?.qrToken ? `/order/${table.qrToken}` : `/shop/${order.branchId}`;
+  const statusToken = orderStatusToken(order.id);
+  const qrPath = `/o/${statusToken}`;
   // The code is scanned by a customer, so it opens the customer site rather than
   // the staff system the receipt was printed from.
   const link = await readPublicLink(db, order.tenantId);
@@ -137,10 +141,30 @@ export default async function ReceiptPage({ params }: { params: Promise<{ orderI
         <p className="mt-[3mm] text-[7px] tracking-[1px]">{context?.branchName ?? ''}</p>
       </header>
 
+      {/*
+        The 1-D code at the top is what a till scanner reads: Code 128 of the order
+        number, which is what the counter's search field takes. The signed token
+        that opens this order's status page lives in the QR at the bottom - it is
+        far too long to print legibly on a 76mm roll as a 1-D code.
+      */}
+      <section className="mt-[3mm] flex flex-col items-center gap-[1mm]">
+        {/* Two pixels a module: at 1.4 the bars came out about a third of a
+            millimetre wide, which a cheap thermal head prints and a scanner at
+            the counter sometimes refuses. A six-digit number still fits inside
+            the 76 mm paper at this width. */}
+        <OrderBarcode value={String(order.orderNumber)} height={44} width={2} />
+        <p className="receipt-num text-[7px] tracking-[2px]">ORDER {order.orderNumber}</p>
+      </section>
+
       <section className="mt-[4mm] flex items-end justify-between gap-3">
         <div>
           <p className="text-[7px] tracking-[2px]">رقم الطلب</p>
-          <p className="receipt-num mt-[1mm] text-[24px] font-semibold leading-none tracking-tight">{order.orderNumber}</p>
+          <p className="receipt-num mt-[1mm] flex items-baseline gap-[2mm] text-[24px] font-semibold leading-none tracking-tight">
+            <span>{order.orderNumber}</span>
+            {order.editedAt ? (
+              <span className="text-[8px] font-normal tracking-normal">(معدل)</span>
+            ) : null}
+          </p>
         </div>
         <div className="text-left text-[7px] leading-[1.9]">
           <p className="receipt-num">{date}</p>
@@ -164,9 +188,19 @@ export default async function ReceiptPage({ params }: { params: Promise<{ orderI
               <span className="receipt-num">{money(item.lineTotalMinor)}</span>
             </div>
             {item.modifiers.length > 0 ? (
-              <p className="mt-px text-[7px] opacity-70">
-                {item.modifiers.map((modifier) => modifier.name).join(' · ')}
-              </p>
+              <ul className="mt-px text-[7px] opacity-70">
+                {item.modifiers.map((modifier) => (
+                  <li key={modifier.modifierId} className="flex justify-between gap-3">
+                    <span>{modifier.name}</span>
+                    {modifier.priceDeltaMinor !== 0 ? (
+                      <span className="receipt-num">
+                        {modifier.priceDeltaMinor > 0 ? '+' : '-'}
+                        {money(Math.abs(modifier.priceDeltaMinor))}
+                      </span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
             ) : null}
           </li>
         ))}
@@ -217,7 +251,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ orderI
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={qrDataUrl} alt="" className="mx-auto h-[34mm] w-[34mm]" />
           <p className="mt-[1.5mm] text-[7px]">
-            {table?.qrToken ? 'امسح لمتابعة الطلب' : 'امسح لقائمة الفرع'}
+            امسح لمتابعة حالة الطلب
           </p>
         </div>
       ) : null}

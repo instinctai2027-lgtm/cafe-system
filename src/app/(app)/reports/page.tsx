@@ -111,6 +111,7 @@ export default async function ReportsPage({
           <Metric label={t('reports.discounts')} value={money(summary.discountMinor)} />
           <Metric label={t('reports.refunds')} value={money(summary.refundMinor)} />
           <Metric label={t('reports.netSales')} value={money(summary.netMinor)} strong />
+          <Metric label={t('reports.outstanding')} value={money(summary.outstandingMinor)} />
           <Metric label={t('reports.paidOrders')} value={String(summary.paidOrders)} />
           <Metric label={t('reports.avgTicket')} value={money(summary.averageOrderMinor)} />
           <Metric label={t('reports.itemsSold')} value={String(summary.itemsSold)} />

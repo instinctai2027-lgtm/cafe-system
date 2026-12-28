@@ -13,6 +13,11 @@ export interface OrderRow {
   source: string;
   serviceType: string;
   totalMinor: number;
+  subtotalMinor?: number;
+  discountMinor?: number;
+  taxMinor?: number;
+  serviceChargeMinor?: number;
+  editCount?: number;
   paidMinor: number;
   refundedMinor: number;
   customerName: string | null;
@@ -23,7 +28,14 @@ export interface OrderRow {
 
 export interface OrderDetail {
   order: OrderRow;
-  items: { name: string; quantity: number; unitPriceMinor: number; lineTotalMinor: number; status: string }[];
+  items: {
+    name: string;
+    quantity: number;
+    unitPriceMinor: number;
+    lineTotalMinor: number;
+    status: string;
+    modifiers?: { name: string; priceDeltaMinor: number }[];
+  }[];
   payments: { method: string; amountMinor: number; status: string; createdAt: string; isRefund: boolean }[];
 }
 
@@ -173,6 +185,12 @@ export function OrdersAdmin({
               >
                 {t('orders.reprint')}
               </a>
+              <a
+                href={`/cashier?order=${detail.order.id}`}
+                className="rounded-md border border-neutral-300 px-2.5 py-1 text-xs"
+              >
+                {t('orders.edit')}
+              </a>
               {canRefund && detail.order.paidMinor > detail.order.refundedMinor ? (
                 <a
                   href={`/admin/refunds?branch=${branchId}`}
@@ -188,10 +206,63 @@ export function OrdersAdmin({
               <li key={`${item.name}-${index}`} className="flex justify-between gap-3 py-1">
                 <span>
                   {item.name} <span className="text-neutral-500">×{item.quantity}</span>
+                  {(item.modifiers ?? []).length > 0 ? (
+                    <span className="block text-xs text-neutral-500">
+                      {(item.modifiers ?? [])
+                        .map((modifier) =>
+                          modifier.priceDeltaMinor === 0
+                            ? modifier.name
+                            : `${modifier.name} +${formatMoney(modifier.priceDeltaMinor, currency)}`,
+                        )
+                        .join(' · ')}
+                    </span>
+                  ) : null}
                 </span>
                 <bdi>{formatMoney(item.lineTotalMinor, currency)}</bdi>
               </li>
             ))}
+          </ul>
+          {/* The bill broken down: without these lines a total that includes
+              service and tax reads like an arithmetic mistake. */}
+          <ul className="mt-2 flex flex-col gap-1 border-t border-neutral-200 pt-2 text-xs text-neutral-600">
+            <li className="flex justify-between gap-3">
+              <span>{t('orders.subtotal')}</span>
+              <bdi>{formatMoney(detail.order.subtotalMinor ?? detail.order.totalMinor, currency)}</bdi>
+            </li>
+            {(detail.order.discountMinor ?? 0) > 0 ? (
+              <li className="flex justify-between gap-3 text-amber-700">
+                <span>{t('orders.discount')}</span>
+                <bdi>− {formatMoney(detail.order.discountMinor ?? 0, currency)}</bdi>
+              </li>
+            ) : null}
+            {(detail.order.serviceChargeMinor ?? 0) > 0 ? (
+              <li className="flex justify-between gap-3">
+                <span>{t('orders.service')}</span>
+                <bdi>{formatMoney(detail.order.serviceChargeMinor ?? 0, currency)}</bdi>
+              </li>
+            ) : null}
+            {(detail.order.taxMinor ?? 0) > 0 ? (
+              <li className="flex justify-between gap-3">
+                <span>{t('orders.tax')}</span>
+                <bdi>{formatMoney(detail.order.taxMinor ?? 0, currency)}</bdi>
+              </li>
+            ) : null}
+            <li className="flex justify-between gap-3 text-sm font-semibold text-neutral-900">
+              <span>{t('orders.total')}</span>
+              <bdi>{formatMoney(detail.order.totalMinor, currency)}</bdi>
+            </li>
+            <li className="flex justify-between gap-3">
+              <span>{t('orders.paidLabel')}</span>
+              <bdi>{formatMoney(detail.order.paidMinor - detail.order.refundedMinor, currency)}</bdi>
+            </li>
+            {detail.order.totalMinor - (detail.order.paidMinor - detail.order.refundedMinor) !== 0 ? (
+              <li className="flex justify-between gap-3 font-medium text-red-700">
+                <span>{t('orders.due')}</span>
+                <bdi>
+                  {formatMoney(detail.order.totalMinor - (detail.order.paidMinor - detail.order.refundedMinor), currency)}
+                </bdi>
+              </li>
+            ) : null}
           </ul>
           <ul className="mt-2 divide-y divide-neutral-100 text-xs text-neutral-600">
             {detail.payments.map((payment, index) => (

@@ -1,4 +1,5 @@
 import { and, eq, gte, inArray, lt, ne, sql } from 'drizzle-orm';
+import { isSettled } from '@/server/services/settled';
 import type { Db } from '@/db';
 import { diningTables, inventoryItems, orders, payments, shiftCashMovements, shifts } from '@/db/schema';
 import { assertBranchAccess, assertCan, resolveTenantScope } from '@/server/auth/actor';
@@ -104,7 +105,7 @@ export async function getOwnerDashboard(
         eq(payments.tenantId, tenantId),
         eq(payments.branchId, branchId),
         gte(payments.createdAt, from),
-        eq(payments.status, 'COMPLETED'),
+        isSettled(),
       ),
     )
     .groupBy(payments.method);
@@ -229,7 +230,7 @@ export async function getOwnerDashboard(
                select sum(case when p.refund_of_payment_id is null then p.amount_minor else -p.amount_minor end)
                  from payments p
                 where p.tenant_id = s.tenant_id and p.shift_id = s.id
-                  and p.status = 'COMPLETED' and p.method = 'CASH'
+                  and p.status in ('COMPLETED', 'REFUNDED') and p.method = 'CASH'
              ), 0)
            + coalesce((
                select sum(case when m.kind = 'DEPOSIT' then m.amount_minor else -m.amount_minor end)

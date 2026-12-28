@@ -87,13 +87,61 @@ async function main() {
     env: { ...process.env, NODE_ENV: 'production' },
   });
 
+  /**
+   * The outbox drain.
+   *
+   * One machine in the cafe, no scheduler: the queue is drained at boot (a power
+   * cut leaves events pending) and then once a minute. The endpoint is guarded by
+   * the internal job secret, and every write route also drains after its own
+   * response, so this loop is the safety net rather than the only path.
+   */
+  const jobSecret = process.env.INTERNAL_JOB_SECRET ?? '';
+  const drainUrl = `http://${host}:${port}/api/internal/outbox/drain?limit=200`;
+  let drainTimer = null;
+  const drainOnce = async () => {
+    if (!jobSecret) return;
+    try {
+      const response = await fetch(drainUrl, { method: 'POST', headers: { 'x-internal-secret': jobSecret } });
+      if (response.ok) {
+        const body = await response.json();
+        const report = body?.data ?? {};
+        if ((report.eventsFannedOut ?? 0) > 0 || (report.deliveriesAttempted ?? 0) > 0) {
+          log('outbox drain', JSON.stringify(report));
+        }
+      } else {
+        log(`outbox drain failed (${response.status})`);
+      }
+    } catch {
+      // The server is still booting or restarting: the next tick retries.
+    }
+  };
+  const startDrain = () => {
+    if (!jobSecret) {
+      log('outbox drain idle: INTERNAL_JOB_SECRET is not set');
+      return;
+    }
+    // A boot after a power cut can have a whole evening queued: keep pulling
+    // batches until the queue stops handing them back, then settle into the
+    // once-a-minute tick.
+    void (async () => {
+      for (let round = 0; round < 20; round += 1) {
+        await drainOnce();
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+    })();
+    drainTimer = setInterval(() => void drainOnce(), 60_000);
+  };
+  setTimeout(startDrain, 3_000).unref?.();
+
   const shutdown = (signal) => {
     log(`${signal} received, stopping`);
+    if (drainTimer) clearInterval(drainTimer);
     child.kill(signal);
   };
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   child.on('exit', (code, signal) => {
+    if (drainTimer) clearInterval(drainTimer);
     log(`server exited (code=${code ?? 'null'} signal=${signal ?? 'none'})`);
     process.exit(code ?? 1);
   });

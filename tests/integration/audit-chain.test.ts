@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { desc, eq, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { SEED } from '@/db/seed-data';
 import { auditLogs } from '@/db/schema';
 import { writeAuditLog } from '@/server/services/audit';

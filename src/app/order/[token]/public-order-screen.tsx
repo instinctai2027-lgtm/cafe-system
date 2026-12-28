@@ -1,5 +1,6 @@
 'use client';
 
+import { createRequestKeys } from '@/lib/request-key';
 import { useState } from 'react';
 import { OrderComposer, type ComposerCategory, type SubmitPayload } from '@/components/order-composer';
 import { apiFetch } from '@/lib/ui/api';
@@ -32,19 +33,22 @@ export function PublicOrderScreen({
   const { t } = useI18n();
   const [confirmation, setConfirmation] = useState<{ orderNumber: number; totalMinor: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [keys] = useState(createRequestKeys);
 
   async function submit(payload: SubmitPayload) {
     setError(null);
+    const signature = JSON.stringify(payload);
     try {
       const data = await apiFetch<{ order: { orderNumber: number; totalMinor: number } }>('/api/public/orders', {
         method: 'POST',
-        headers: { 'idempotency-key': crypto.randomUUID() },
+        headers: { 'idempotency-key': keys.keyFor(signature) },
         body: JSON.stringify({
           ...payload,
           source: mode,
           ...(mode === 'QR' ? { qrToken: token } : { kioskToken: token }),
         }),
       });
+      keys.done(signature);
       setConfirmation({ orderNumber: data.order.orderNumber, totalMinor: data.order.totalMinor });
       return { status: 'sent' as const, message: t('public.sent') };
     } catch (caught) {

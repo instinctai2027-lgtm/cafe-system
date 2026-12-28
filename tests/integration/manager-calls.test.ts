@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
+import 'drizzle-orm';
 import { SEED } from '@/db/seed-data';
 import { managerCalls } from '@/db/schema';
 import { acknowledgeCall, callManager, countOpenCalls, listManagerCalls } from '@/server/services/manager-calls';
@@ -26,7 +26,7 @@ afterAll(async () => {
 describe('calling the branch manager', () => {
   it('records who called, in which branch, and shows it to that branch manager', async () => {
     const waiter = await actorFor('waiter.maadi@demo.local');
-    const call = await callManager(db(), { actor: waiter, branchId: SEED.branchMaadi });
+    const { call } = await callManager(db(), { actor: waiter, branchId: SEED.branchMaadi });
     expect(call.calledByName).toBe(waiter.fullName);
     expect(call.status).toBe('OPEN');
 
@@ -43,15 +43,45 @@ describe('calling the branch manager', () => {
     expect(await countOpenCalls(db(), { actor: zayed })).toBe(0);
   });
 
+  it('can be taken back by the person who called it', async () => {
+    // A wrong tap on a tablet must not page a manager who then walks over for
+    // nothing: the caller closes their own call.
+    const cashier = await actorFor('cashier.maadi@demo.local');
+    // A clean slate: the cooldown after an answered call is a minute, and this
+    // test is about the withdrawal, not about waiting.
+    await db().delete(managerCalls);
+    const { call } = await callManager(db(), { actor: cashier, branchId: SEED.branchMaadi });
+
+    const mine = await listManagerCalls(db(), { actor: cashier });
+    expect(mine.map((row) => row.id)).toEqual([call.id]);
+
+    const closed = await acknowledgeCall(db(), { actor: cashier, callId: call.id });
+    expect(closed.status).toBe('ACKNOWLEDGED');
+
+    const manager = await actorFor('manager.maadi@demo.local');
+    const open = await listManagerCalls(db(), { actor: manager });
+    expect(open.map((row) => row.id)).not.toContain(call.id);
+
+    // Leave the board as this test found it, cooldown included.
+    await db().delete(managerCalls);
+  });
+
   it('is invisible to the staff who call, because they are not the ones answering', async () => {
     const cashier = await actorFor('cashier.maadi@demo.local');
     expect(await listManagerCalls(db(), { actor: cashier })).toHaveLength(0);
   });
 
-  it('refuses a second call while one is still open', async () => {
+  it('answers a second tap with the call that is already waiting, not a second one', async () => {
     const cashier = await actorFor('cashier.maadi@demo.local');
-    await callManager(db(), { actor: cashier, branchId: SEED.branchMaadi });
-    await expect(callManager(db(), { actor: cashier, branchId: SEED.branchMaadi })).rejects.toBeInstanceOf(AppError);
+    await db().delete(managerCalls);
+    const first = await callManager(db(), { actor: cashier, branchId: SEED.branchMaadi });
+    const second = await callManager(db(), { actor: cashier, branchId: SEED.branchMaadi });
+    const third = await callManager(db(), { actor: cashier, branchId: SEED.branchMaadi });
+    expect(second.already).toBe(true);
+    expect(third.already).toBe(true);
+    expect(second.call.id).toBe(first.call.id);
+    expect(third.call.id).toBe(first.call.id);
+    expect(await db().select().from(managerCalls)).toHaveLength(1);
   });
 
   it('is marked received by the manager, and then leaves the open list', async () => {
@@ -68,25 +98,21 @@ describe('calling the branch manager', () => {
 
   it('will not let one branch acknowledge another branch\'s call', async () => {
     const barista = await actorFor('barista.maadi@demo.local');
-    const call = await callManager(db(), { actor: barista, branchId: SEED.branchMaadi });
+    const { call } = await callManager(db(), { actor: barista, branchId: SEED.branchMaadi });
     const zayed = await actorFor('manager.zayed@demo.local');
     await expect(acknowledgeCall(db(), { actor: zayed, callId: call.id })).rejects.toBeInstanceOf(AppError);
   });
 
-  it('holds the caller to a cooldown after the manager received the last call', async () => {
+  it('lets the caller raise a new call as soon as the manager has received the last one', async () => {
     const waiter = await actorFor('waiter2.maadi@demo.local');
-    const call = await callManager(db(), { actor: waiter, branchId: SEED.branchMaadi });
+    await db().delete(managerCalls);
+    const first = await callManager(db(), { actor: waiter, branchId: SEED.branchMaadi });
     const manager = await actorFor('manager.maadi@demo.local');
-    await acknowledgeCall(db(), { actor: manager, callId: call.id });
+    await acknowledgeCall(db(), { actor: manager, callId: first.call.id });
 
-    await expect(callManager(db(), { actor: waiter, branchId: SEED.branchMaadi })).rejects.toBeInstanceOf(AppError);
-
-    // and after the cooldown it works again
-    await db()
-      .update(managerCalls)
-      .set({ acknowledgedAt: new Date(Date.now() - 120_000) })
-      .where(eq(managerCalls.id, call.id));
     const again = await callManager(db(), { actor: waiter, branchId: SEED.branchMaadi });
-    expect(again.status).toBe('OPEN');
+    expect(again.already).toBe(false);
+    expect(again.call.status).toBe('OPEN');
+    expect(again.call.id).not.toBe(first.call.id);
   });
 });

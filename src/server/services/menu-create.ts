@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 
 import type { Database } from '@/db';
 import { categories, products } from '@/db/schema';
@@ -32,6 +32,22 @@ export async function createCategory(
   if (name.length < 2) throw errors.validation('The section needs a name.');
 
   return db.transaction(async (tx) => {
+    // A second section with the same name is a mistake, not a server failure: it
+    // is caught here so the screen can say so in the reader's language. Both
+    // names count: a section called "حلويات" twice is the same mistake as
+    // "Desserts" twice, and the till shows the Arabic one.
+    const clash = await tx
+      .select({ id: categories.id })
+      .from(categories)
+      .where(
+        and(
+          eq(categories.tenantId, tenantId),
+          sql`lower(btrim(coalesce(${categories.name}, ''))) = lower(btrim(${name})) or lower(btrim(coalesce(${categories.nameAr}, ''))) = lower(btrim(${name}))`,
+        ),
+      )
+      .limit(1);
+    if (clash.length > 0) throw errors.sectionExists('A section with this name already exists.');
+
     const rows = await tx
       .insert(categories)
       .values({
@@ -85,7 +101,26 @@ export async function updateCategory(
       if (name.length < 2) throw errors.validation('The section needs a name.');
       patch.name = name;
     }
-    if (params.nameAr !== undefined) patch.nameAr = params.nameAr?.trim() || null;
+    if (params.nameAr !== undefined) {
+      const nameAr = params.nameAr?.trim() || null;
+      // Renaming a section onto a name another section already uses is the same
+      // mistake as creating it twice, and the Arabic name is what the till shows.
+      if (nameAr) {
+        const clash = await tx
+          .select({ id: categories.id })
+          .from(categories)
+          .where(
+            and(
+              eq(categories.tenantId, tenantId),
+              sql`${categories.id} <> ${params.categoryId}`,
+              sql`lower(btrim(coalesce(${categories.nameAr}, ''))) = lower(btrim(${nameAr})) or lower(btrim(coalesce(${categories.name}, ''))) = lower(btrim(${nameAr}))`,
+            ),
+          )
+          .limit(1);
+        if (clash.length > 0) throw errors.sectionExists('A section with this name already exists.');
+      }
+      patch.nameAr = nameAr;
+    }
     if (params.sortOrder !== undefined) patch.sortOrder = params.sortOrder;
     if (params.isActive !== undefined) patch.isActive = params.isActive;
 
@@ -148,7 +183,10 @@ export async function createProduct(
         sku,
         description: params.input.description?.trim() || null,
         basePriceMinor: params.input.basePriceMinor,
-        station: params.input.station ?? 'NONE',
+        // A product with no station never reaches a screen: the kitchen and the
+        // bar both filter on their own station, so NONE means the ticket is
+        // silently lost. Kitchen is the safe default; the form lets it change.
+        station: params.input.station && params.input.station !== 'NONE' ? params.input.station : 'KITCHEN',
         imageUrl: params.input.imageUrl?.trim() || null,
         sortOrder: params.input.sortOrder ?? 0,
       })

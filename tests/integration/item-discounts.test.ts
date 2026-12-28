@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
-import { SEED } from '@/db/seed-data';
+import { SEED, DEMO_MANAGER_PIN } from '@/db/seed-data';
 import { auditLogs, orderItems, orders } from '@/db/schema';
 import { createStaffOrder } from '@/server/services/create-order';
 import { applyItemDiscount, removeItemDiscount } from '@/server/services/item-discounts';
@@ -51,7 +51,7 @@ describe('item-level discounts', () => {
       kind: 'PERCENT',
       value: 10_000,
       reason: 'الشاي على حسابنا',
-      managerPin: '2468',
+      managerPin: DEMO_MANAGER_PIN,
     });
 
     const tea = view.items.find((item) => item.id === teaItemId)!;
@@ -96,7 +96,7 @@ describe('item-level discounts', () => {
       kind: 'PERCENT',
       value: 5000,
       reason: 'Half price',
-      managerPin: '2468',
+      managerPin: DEMO_MANAGER_PIN,
     });
     expect(withPin.items.find((item) => item.id === teaItemId)!.discountMinor).toBeGreaterThan(0);
   });

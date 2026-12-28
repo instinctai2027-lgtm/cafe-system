@@ -69,6 +69,14 @@ export interface ReportSummary {
   readonly averageOrderMinor: number;
   readonly itemsSold: number;
   readonly cancelledCount: number;
+  /**
+   * Money owed on bills that were already rung up and then edited.
+   *
+   * The sale is recognised in gross and net the moment the bill is paid; when
+   * the guest adds something afterwards the order stays PAID and the difference
+   * waits here until the till collects it into the drawer.
+   */
+  readonly outstandingMinor: number;
 }
 
 export interface BranchReport {
@@ -84,6 +92,21 @@ export interface BranchReport {
   readonly previous: { orders: number; grossMinor: number } | null;
   readonly totals: { orders: number; grossMinor: number; averageOrderMinor: number };
 }
+
+/**
+ * Revenue is money that came in, not a label.
+ *
+ * An order paid at the till and handed over later ends as SERVED, and one paid
+ * after the meal ends as PAID; both took the same money. Filtering on
+ * `status = 'PAID'` dropped the first kind out of every report, so the sum is
+ * taken from the payments themselves: everything taken in, minus what went back.
+ */
+const revenueOrderSql = sql`o.status not in ('CANCELLED', 'VOID') and coalesce((
+  select sum(case
+    when p.status not in ('COMPLETED', 'REFUNDED') then 0
+    when p.refund_of_payment_id is null then p.amount_minor
+    else -p.amount_minor end)
+    from payments p where p.order_id = o.id), 0) >= o.total_minor`;
 
 export async function branchReport(
   db: Db,
@@ -109,7 +132,7 @@ async function loadBranchReport(
       from orders o
      where o.tenant_id = ${tenantId}
        and o.branch_id = ${params.branchId}
-       and o.status = 'PAID'
+       and ${revenueOrderSql}
        and o.created_at >= now() - (${days} * interval '1 day')
      group by 1
      order by 1
@@ -124,7 +147,7 @@ async function loadBranchReport(
       join orders o on o.id = oi.order_id and o.tenant_id = oi.tenant_id
      where o.tenant_id = ${tenantId}
        and o.branch_id = ${params.branchId}
-       and o.status = 'PAID'
+       and ${revenueOrderSql}
        and o.created_at >= now() - (${days} * interval '1 day')
      group by oi.product_id
      order by gross desc
@@ -136,7 +159,7 @@ async function loadBranchReport(
       from payments p
      where p.tenant_id = ${tenantId}
        and p.branch_id = ${params.branchId}
-       and p.status = 'COMPLETED'
+       and p.status in ('COMPLETED', 'REFUNDED')
        and p.refund_of_payment_id is null
        and p.created_at >= now() - (${days} * interval '1 day')
      group by 1
@@ -158,7 +181,7 @@ async function loadBranchReport(
                  select sum(case when p.refund_of_payment_id is null then p.amount_minor else -p.amount_minor end)
                    from payments p
                   where p.tenant_id = s.tenant_id and p.shift_id = s.id
-                    and p.status = 'COMPLETED' and p.method = 'CASH'
+                    and p.status in ('COMPLETED', 'REFUNDED') and p.method = 'CASH'
                ), 0)
              + coalesce((
                  select sum(case when m.kind = 'DEPOSIT' then m.amount_minor else -m.amount_minor end)
@@ -191,9 +214,24 @@ async function loadBranchReport(
       from orders o
      where o.tenant_id = ${tenantId}
        and o.branch_id = ${params.branchId}
-       and o.status = 'PAID'
+       and ${revenueOrderSql}
        and o.created_at >= now() - (${days} * interval '1 day')
   `)) as unknown as { rows: { orders: number; net: number; discount: number }[] };
+
+  const outstandingRows = (await db.execute(sql`
+    select coalesce(sum(greatest(o.total_minor - coalesce(p.paid, 0), 0)), 0)::int as outstanding
+      from orders o
+      left join (
+        select order_id,
+               sum(case when refund_of_payment_id is null then amount_minor else -amount_minor end) as paid
+          from payments
+         group by order_id
+      ) p on p.order_id = o.id
+     where o.tenant_id = ${tenantId}
+       and o.branch_id = ${params.branchId}
+       and ${revenueOrderSql}
+       and o.created_at >= now() - (${days} * interval '1 day')
+  `)) as unknown as { rows: { outstanding: number }[] };
 
   const itemRows = (await db.execute(sql`
     select coalesce(sum(oi.quantity), 0)::int as quantity
@@ -201,7 +239,7 @@ async function loadBranchReport(
       join orders o on o.id = oi.order_id and o.tenant_id = oi.tenant_id
      where o.tenant_id = ${tenantId}
        and o.branch_id = ${params.branchId}
-       and o.status = 'PAID'
+       and ${revenueOrderSql}
        and o.created_at >= now() - (${days} * interval '1 day')
   `)) as unknown as { rows: { quantity: number }[] };
 
@@ -219,7 +257,7 @@ async function loadBranchReport(
       from payments p
      where p.tenant_id = ${tenantId}
        and p.branch_id = ${params.branchId}
-       and p.status = 'COMPLETED'
+       and p.status in ('COMPLETED', 'REFUNDED')
        and p.refund_of_payment_id is not null
        and p.created_at >= now() - (${days} * interval '1 day')
   `)) as unknown as { rows: { amount: number }[] };
@@ -231,7 +269,7 @@ async function loadBranchReport(
       from orders o
      where o.tenant_id = ${tenantId}
        and o.branch_id = ${params.branchId}
-       and o.status = 'PAID'
+       and ${revenueOrderSql}
        and o.created_at >= now() - (${days} * interval '1 day')
      group by 1
      order by 1
@@ -242,7 +280,7 @@ async function loadBranchReport(
       from orders o
      where o.tenant_id = ${tenantId}
        and o.branch_id = ${params.branchId}
-       and o.status = 'PAID'
+       and ${revenueOrderSql}
        and o.created_at >= now() - (${days} * 2 * interval '1 day')
        and o.created_at < now() - (${days} * interval '1 day')
   `)) as unknown as { rows: { orders: number; gross: number }[] };
@@ -285,6 +323,7 @@ async function loadBranchReport(
       averageOrderMinor: summaryRow.orders > 0 ? Math.round(summaryRow.net / summaryRow.orders) : 0,
       itemsSold: itemRows.rows[0]?.quantity ?? 0,
       cancelledCount: cancelledRows.rows[0]?.count ?? 0,
+      outstandingMinor: outstandingRows.rows[0]?.outstanding ?? 0,
     },
     hourly: Array.from({ length: 24 }, (_, hour) => {
       const row = byHour.get(hour);

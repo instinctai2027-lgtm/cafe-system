@@ -1,10 +1,19 @@
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
-import type { Database, Db } from '@/db';
-import { inventoryItems, inventoryLedger, stocktakeLines, stocktakes } from '@/db/schema';
-import { assertBranchAccess, assertCan, resolveTenantScope } from '@/server/auth/actor';
-import type { SessionActor } from '@/server/auth/session';
-import { errors } from '@/server/errors';
-import { writeAuditLog } from './audit';
+import { and, desc, eq, sql } from "drizzle-orm";
+import type { Database, Db } from "@/db";
+import {
+  inventoryItems,
+  inventoryLedger,
+  stocktakeLines,
+  stocktakes,
+} from "@/db/schema";
+import {
+  assertBranchAccess,
+  assertCan,
+  resolveTenantScope,
+} from "@/server/auth/actor";
+import type { SessionActor } from "@/server/auth/session";
+import { errors } from "@/server/errors";
+import { writeAuditLog } from "./audit";
 
 /**
  * The stock count.
@@ -32,7 +41,11 @@ export interface StocktakeView {
   readonly lines: StocktakeLineView[];
 }
 
-async function loadLines(db: Db, tenantId: string, stocktakeId: string): Promise<StocktakeLineView[]> {
+async function loadLines(
+  db: Db,
+  tenantId: string,
+  stocktakeId: string,
+): Promise<StocktakeLineView[]> {
   const rows = await db
     .select({
       id: stocktakeLines.id,
@@ -43,8 +56,16 @@ async function loadLines(db: Db, tenantId: string, stocktakeId: string): Promise
       countedMilli: stocktakeLines.countedMilli,
     })
     .from(stocktakeLines)
-    .innerJoin(inventoryItems, eq(inventoryItems.id, stocktakeLines.inventoryItemId))
-    .where(and(eq(stocktakeLines.tenantId, tenantId), eq(stocktakeLines.stocktakeId, stocktakeId)))
+    .innerJoin(
+      inventoryItems,
+      eq(inventoryItems.id, stocktakeLines.inventoryItemId),
+    )
+    .where(
+      and(
+        eq(stocktakeLines.tenantId, tenantId),
+        eq(stocktakeLines.stocktakeId, stocktakeId),
+      ),
+    )
     .orderBy(inventoryItems.name);
   return rows;
 }
@@ -55,17 +76,25 @@ export async function getStocktake(
 ): Promise<StocktakeView | null> {
   const tenantId = resolveTenantScope(params.actor, params.actor.tenantId);
   assertBranchAccess(params.actor, tenantId, params.branchId);
-  assertCan(params.actor, 'inventory:read', params.branchId);
+  assertCan(params.actor, "inventory:read", params.branchId);
 
   const where = params.stocktakeId
-    ? and(eq(stocktakes.tenantId, tenantId), eq(stocktakes.id, params.stocktakeId))
+    ? and(
+        eq(stocktakes.tenantId, tenantId),
+        eq(stocktakes.id, params.stocktakeId),
+      )
     : and(
         eq(stocktakes.tenantId, tenantId),
         eq(stocktakes.branchId, params.branchId),
-        eq(stocktakes.status, 'OPEN'),
+        eq(stocktakes.status, "OPEN"),
       );
 
-  const rows = await db.select().from(stocktakes).where(where).orderBy(desc(stocktakes.createdAt)).limit(1);
+  const rows = await db
+    .select()
+    .from(stocktakes)
+    .where(where)
+    .orderBy(desc(stocktakes.createdAt))
+    .limit(1);
   const row = rows[0];
   if (!row) return null;
   return {
@@ -81,10 +110,19 @@ export async function getStocktake(
 export async function listStocktakes(
   db: Db,
   params: { actor: SessionActor; branchId: string; limit?: number },
-): Promise<{ id: string; status: string; createdAt: string; closedAt: string | null; counted: number; differences: number }[]> {
+): Promise<
+  {
+    id: string;
+    status: string;
+    createdAt: string;
+    closedAt: string | null;
+    counted: number;
+    differences: number;
+  }[]
+> {
   const tenantId = resolveTenantScope(params.actor, params.actor.tenantId);
   assertBranchAccess(params.actor, tenantId, params.branchId);
-  assertCan(params.actor, 'inventory:read', params.branchId);
+  assertCan(params.actor, "inventory:read", params.branchId);
 
   const rows = await db
     .select({
@@ -97,8 +135,18 @@ export async function listStocktakes(
     })
     .from(stocktakes)
     .leftJoin(stocktakeLines, eq(stocktakeLines.stocktakeId, stocktakes.id))
-    .where(and(eq(stocktakes.tenantId, tenantId), eq(stocktakes.branchId, params.branchId)))
-    .groupBy(stocktakes.id, stocktakes.status, stocktakes.createdAt, stocktakes.closedAt)
+    .where(
+      and(
+        eq(stocktakes.tenantId, tenantId),
+        eq(stocktakes.branchId, params.branchId),
+      ),
+    )
+    .groupBy(
+      stocktakes.id,
+      stocktakes.status,
+      stocktakes.createdAt,
+      stocktakes.closedAt,
+    )
     .orderBy(desc(stocktakes.createdAt))
     .limit(params.limit ?? 12);
 
@@ -115,7 +163,7 @@ export async function startStocktake(
 ): Promise<{ id: string }> {
   const tenantId = resolveTenantScope(params.actor, params.actor.tenantId);
   assertBranchAccess(params.actor, tenantId, params.branchId);
-  assertCan(params.actor, 'inventory:adjust', params.branchId);
+  assertCan(params.actor, "inventory:adjust", params.branchId);
 
   const open = await db
     .select({ id: stocktakes.id })
@@ -124,11 +172,17 @@ export async function startStocktake(
       and(
         eq(stocktakes.tenantId, tenantId),
         eq(stocktakes.branchId, params.branchId),
-        eq(stocktakes.status, 'OPEN'),
+        eq(stocktakes.status, "OPEN"),
       ),
     )
     .limit(1);
-  if (open[0]) throw errors.conflict('A count is already open for this branch. Finish it first.');
+  if (open[0]) {
+    throw errors.conflict(
+      "A count is already open for this branch. Finish it first.",
+      undefined,
+      "يوجد جرد مفتوح لهذا الفرع بالفعل. أكمله أولًا.",
+    );
+  }
 
   return db.transaction(async (tx) => {
     const created = await tx
@@ -141,10 +195,13 @@ export async function startStocktake(
       })
       .returning({ id: stocktakes.id });
     const stocktake = created[0];
-    if (!stocktake) throw errors.conflict('The count was not started.');
+    if (!stocktake) throw errors.conflict("The count was not started.");
 
     const items = await tx
-      .select({ id: inventoryItems.id, quantityMilli: inventoryItems.quantityMilli })
+      .select({
+        id: inventoryItems.id,
+        quantityMilli: inventoryItems.quantityMilli,
+      })
       .from(inventoryItems)
       .where(
         and(
@@ -179,7 +236,7 @@ export async function saveCounts(
 ): Promise<{ saved: number }> {
   const tenantId = resolveTenantScope(params.actor, params.actor.tenantId);
   assertBranchAccess(params.actor, tenantId, params.branchId);
-  assertCan(params.actor, 'inventory:adjust', params.branchId);
+  assertCan(params.actor, "inventory:adjust", params.branchId);
 
   const open = await db
     .select({ id: stocktakes.id })
@@ -188,17 +245,26 @@ export async function saveCounts(
       and(
         eq(stocktakes.tenantId, tenantId),
         eq(stocktakes.id, params.stocktakeId),
-        eq(stocktakes.status, 'OPEN'),
+        eq(stocktakes.status, "OPEN"),
       ),
     )
     .limit(1);
-  if (!open[0]) throw errors.conflict('That count is closed.');
+  if (!open[0]) {
+    throw errors.conflict(
+      "That count is closed.",
+      undefined,
+      "هذا الجرد مقفول بالفعل.",
+    );
+  }
 
   let saved = 0;
   for (const count of params.counts) {
-    if (count.countedMilli !== null && (!Number.isInteger(count.countedMilli) || count.countedMilli < 0)) {
-      throw errors.validation('A count cannot be negative.', [
-        { field: 'countedMilli', message: 'Invalid count' },
+    if (
+      count.countedMilli !== null &&
+      (!Number.isInteger(count.countedMilli) || count.countedMilli < 0)
+    ) {
+      throw errors.validation("A count cannot be negative.", [
+        { field: "countedMilli", message: "Invalid count" },
       ]);
     }
     await db
@@ -225,15 +291,24 @@ export async function saveCounts(
  */
 export async function closeStocktake(
   db: Database,
-  params: { actor: SessionActor; branchId: string; stocktakeId: string; note?: string },
+  params: {
+    actor: SessionActor;
+    branchId: string;
+    stocktakeId: string;
+    note?: string;
+  },
 ): Promise<{ adjusted: number; differences: number }> {
   const tenantId = resolveTenantScope(params.actor, params.actor.tenantId);
   assertBranchAccess(params.actor, tenantId, params.branchId);
-  assertCan(params.actor, 'inventory:adjust', params.branchId);
+  assertCan(params.actor, "inventory:adjust", params.branchId);
 
   return db.transaction(async (tx) => {
     const header = await tx
-      .select({ id: stocktakes.id, status: stocktakes.status, note: stocktakes.note })
+      .select({
+        id: stocktakes.id,
+        status: stocktakes.status,
+        note: stocktakes.note,
+      })
       .from(stocktakes)
       .where(
         and(
@@ -244,8 +319,9 @@ export async function closeStocktake(
       )
       .limit(1);
     const row = header[0];
-    if (!row) throw errors.notFound('That count is not here.');
-    if (row.status !== 'OPEN') throw errors.conflict('That count is already closed.');
+    if (!row) throw errors.notFound("That count is not here.");
+    if (row.status !== "OPEN")
+      throw errors.conflict("That count is already closed.");
 
     const lines = await tx
       .select({
@@ -254,7 +330,12 @@ export async function closeStocktake(
         countedMilli: stocktakeLines.countedMilli,
       })
       .from(stocktakeLines)
-      .where(and(eq(stocktakeLines.tenantId, tenantId), eq(stocktakeLines.stocktakeId, params.stocktakeId)));
+      .where(
+        and(
+          eq(stocktakeLines.tenantId, tenantId),
+          eq(stocktakeLines.stocktakeId, params.stocktakeId),
+        ),
+      );
 
     let adjusted = 0;
     let differences = 0;
@@ -294,7 +375,7 @@ export async function closeStocktake(
         inventoryItemId: line.inventoryItemId,
         deltaMilli: delta,
         balanceAfterMilli: line.countedMilli,
-        reason: 'MANUAL_ADJUSTMENT',
+        reason: "MANUAL_ADJUSTMENT",
         actorUserId: params.actor.userId,
         note: `stocktake ${params.stocktakeId}`,
       });
@@ -304,7 +385,7 @@ export async function closeStocktake(
     await tx
       .update(stocktakes)
       .set({
-        status: 'CLOSED',
+        status: "CLOSED",
         closedAt: new Date(),
         closedByUserId: params.actor.userId,
         note: params.note?.trim() || row.note,
@@ -315,9 +396,9 @@ export async function closeStocktake(
       tenantId,
       branchId: params.branchId,
       actorUserId: params.actor.userId,
-      actorRole: params.actor.roles.map((role) => role.code).join(','),
-      action: 'stocktake.closed',
-      entityType: 'stocktake',
+      actorRole: params.actor.roles.map((role) => role.code).join(","),
+      action: "stocktake.closed",
+      entityType: "stocktake",
       entityId: params.stocktakeId,
       after: { adjusted, differences },
     });

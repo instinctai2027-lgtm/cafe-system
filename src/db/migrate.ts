@@ -11,7 +11,7 @@ import { loadEnvFiles, requireEnv } from '@/lib/load-env';
  * production will.
  */
 export async function runMigrations(databaseUrl: string): Promise<void> {
-  const handle = createDbHandle(databaseUrl, 'pg');
+  const handle = createDbHandle(databaseUrl);
   try {
     await migrate(handle.db as unknown as Parameters<typeof migrate>[0], {
       migrationsFolder: './drizzle',

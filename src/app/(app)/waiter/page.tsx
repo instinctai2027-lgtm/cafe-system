@@ -1,11 +1,13 @@
 import Link from 'next/link';
 import { FreeTableButton } from '@/components/free-table-button';
+import { ReadyOrders } from './ready-orders';
 import { requirePagePermission } from '@/server/auth/page';
 import { getDb } from '@/db';
 import { listBranchesForActor } from '@/server/services/branches';
 import { listTables } from '@/server/services/tables';
 import { getLocale } from '@/lib/i18n/server';
 import { translate } from '@/lib/i18n/dictionary';
+import { floorLabel, zoneLabel } from '@/lib/i18n/floor';
 
 export const dynamic = 'force-dynamic';
 
@@ -75,9 +77,11 @@ export default async function WaiterFloorPage({
         ) : null}
       </div>
 
+      <ReadyOrders branchId={branch.id} />
+
       {floors.map((floor) => (
         <section key={floor} className="flex flex-col gap-2">
-          <h2 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">{floor}</h2>
+          <h2 className="text-xs font-semibold tracking-wide text-neutral-500">{floorLabel(floor, locale)}</h2>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             {tables
               .filter((table) => (table.floor ?? '—') === floor)
@@ -109,7 +113,7 @@ export default async function WaiterFloorPage({
                     </span>
                   </div>
                   <span className="text-xs text-neutral-500">
-                    {table.zone ?? floor} · {t('waiter.seats', { count: table.capacity })}
+                    {table.zone ? zoneLabel(table.zone, locale) : floorLabel(floor, locale)} · {t('waiter.seats', { count: table.capacity })}
                   </span>
                 </Link>
               ))}

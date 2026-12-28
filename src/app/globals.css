@@ -1,5 +1,23 @@
 @import 'tailwindcss';
 
+/*
+ * Dark mode, with the device in charge unless the customer says otherwise.
+ *
+ * The attribute sits on <html>: 'system' follows the phone, 'dark' and 'light'
+ * are the customer's own choice from the switch on their page. Without this,
+ * dark: only ever followed the operating system and a switch had nothing to set.
+ */
+@custom-variant dark {
+  @media (prefers-color-scheme: dark) {
+    &:where([data-theme='system'] *, [data-theme='system'] *) {
+      @slot;
+    }
+  }
+  &:where([data-theme='dark'] *, [data-theme='dark'] *) {
+    @slot;
+  }
+}
+
 :root {
   /*
    * Light only, and stated explicitly.

@@ -56,7 +56,7 @@ export default async function AlertsPage({
             <select
               className="rounded-md border border-neutral-300 px-3 py-2"
               defaultValue={branch.id}
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+               
               onChange={undefined}
               disabled
             >

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 
-import { apiFetch } from '@/lib/ui/api';
+import { ApiError, apiFetch } from '@/lib/ui/api';
 import { useI18n } from '@/lib/i18n/client';
 
 /**
@@ -19,9 +19,10 @@ export default function CustomerLoginPage() {
   const params = useSearchParams();
   const branchId = params.get('branch') ?? '';
 
-  const [step, setStep] = useState<'phone' | 'code'>('phone');
+  const [step, setStep] = useState<'phone' | 'code' | 'name'>('phone');
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
+  const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -49,6 +50,30 @@ export default function CustomerLoginPage() {
       await apiFetch('/api/customer/session', {
         method: 'POST',
         body: JSON.stringify({ branchId, phone, code }),
+      });
+      router.push('/c');
+    } catch (caught) {
+      // A number with no account yet: ask for the name before anything is created,
+      // then send the same code with it. Nothing is stored in between.
+      if (caught instanceof ApiError && caught.code === 'CUSTOMER_NAME_REQUIRED') {
+        setStep('name');
+        setNotice(t('c.namePrompt'));
+      } else {
+        setError(caught instanceof Error ? caught.message : t('error.unknown'));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitName(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await apiFetch('/api/customer/session', {
+        method: 'POST',
+        body: JSON.stringify({ branchId, phone, code, name: name.trim() }),
       });
       router.push('/c');
     } catch (caught) {
@@ -94,6 +119,28 @@ export default function CustomerLoginPage() {
               </Link>
             </p>
           ) : null}
+        </form>
+      ) : step === 'name' ? (
+        <form onSubmit={submitName} className="flex flex-col gap-3">
+          {notice ? <p className="text-sm text-emerald-700">{notice}</p> : null}
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="font-medium">{t('c.nameLabel')}</span>
+            <input
+              value={name}
+              onChange={(event) => setName(event.target.value.slice(0, 120))}
+              autoFocus
+              placeholder={t('c.namePlaceholder')}
+              className="rounded-xl border border-neutral-300 px-3 py-2.5 text-base"
+              required
+            />
+          </label>
+          <button
+            type="submit"
+            disabled={busy || name.trim().length < 2}
+            className="rounded-xl bg-neutral-900 px-4 py-3 text-sm font-medium text-white disabled:opacity-50"
+          >
+            {busy ? t('common.loading') : t('c.saveName')}
+          </button>
         </form>
       ) : (
         <form onSubmit={submitCode} className="flex flex-col gap-3">

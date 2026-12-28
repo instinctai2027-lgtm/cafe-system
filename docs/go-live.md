@@ -8,7 +8,8 @@ from the project root with `DATABASE_URL` pointing at the Neon production branch
 
 The seeded database carries one organisation, `demo-cafe-group`, with:
 
-- 8 users, all sharing the password `Demo#Pass1`, including a manager PIN of `2468`
+- 8 users, all sharing the demo password from `SEED_PASSWORD`, with the manager PIN from
+  `SEED_MANAGER_PIN` (neither value belongs in this repository)
 - 2 branches, a menu with recipes and stock, 11 tables with printed QR tokens, one kiosk token
 - sample orders, payments, shifts and an audit chain
 
@@ -94,7 +95,7 @@ organizations` returns one row.
 ## 6. Check the door
 
 - The public URL still opens with no Vercel login, and `/` sends you to `/login`.
-- `manager.maadi@demo.local` with `Demo#Pass1` is refused.
+- `manager.maadi@demo.local` with the demo password is refused once the seed is removed.
 - The floor is empty of demo tables, and the old QR and kiosk tokens return the "invalid
   code" page.
 

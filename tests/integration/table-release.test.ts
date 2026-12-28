@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, eq } from 'drizzle-orm';
-import { SEED } from '@/db/seed-data';
-import { diningTables, orders } from '@/db/schema';
+import { eq } from 'drizzle-orm';
+import { SEED, DEMO_MANAGER_PIN } from '@/db/seed-data';
+import { diningTables } from '@/db/schema';
 import { createStaffOrder } from '@/server/services/create-order';
 import { recordPayment } from '@/server/services/payments';
 import { transitionOrder } from '@/server/services/transition-order';
@@ -77,7 +77,7 @@ describe('table release', () => {
     await transitionOrder(db(), {
       actor: manager,
       orderId: created.order.id,
-      input: { to: 'CANCELLED', reason: 'customer left', managerPin: '2468' },
+      input: { to: 'CANCELLED', reason: 'customer left', managerPin: DEMO_MANAGER_PIN },
     });
     expect(await tableStatus(table)).toBe('AVAILABLE');
   });

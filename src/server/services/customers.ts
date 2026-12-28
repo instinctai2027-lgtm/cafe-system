@@ -5,8 +5,8 @@ import { errors } from '@/server/errors';
 import { requirePermission, type Permission } from '@/server/auth/permissions';
 import type { SessionActor } from '@/server/auth/session';
 import { resolveTenantScope } from '@/server/auth/actor';
-import { newOpaqueToken } from '@/lib/ids';
-import { randomBytes } from 'node:crypto';
+import '@/lib/ids';
+import { randomInt } from 'node:crypto';
 
 /**
  * Customer accounts.
@@ -63,19 +63,30 @@ export function formatEgyptianPhone(normalized: string): string {
 /**
  * A customer's barcode.
  *
- * It is the identity a cashier scans at the counter, so it must not be guessable
- * and must not encode the phone number: 16 random bytes rendered in a 32-letter
- * alphabet, fixed length, "C" prefix so a human can tell it apart. Two customers
- * cannot share one (unique index), and a customer can replace theirs if it leaks.
+ * It is the identity a cashier types or scans at the counter, and the counter's
+ * field takes digits only, so the barcode is eight digits and nothing else - a
+ * code with letters in it could never be typed back in. Random, not derived from
+ * the phone, so a photographed code does not hand out a phone number; the first
+ * digit is never zero, so the length never shrinks when it is read as a number.
+ * Two customers cannot share one (unique index), and a customer can replace
+ * theirs if it leaks.
+ *
+ * Barcodes minted before this are longer and carry letters. They keep working:
+ * every lookup matches the column exactly, so nothing has to be migrated.
  */
-const BARCODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const BARCODE_LENGTH = 20;
+export const BARCODE_DIGITS = 8;
+
+/** Postgres' unique-violation code, which is how a barcode clash shows up. */
+function isUniqueViolation(caught: unknown): boolean {
+  const code = (caught as { code?: string } | null)?.code;
+  return code === '23505' || code === '23505'.toString();
+}
 
 function newBarcode(): string {
-  const bytes = randomBytes(BARCODE_LENGTH - 1);
-  let out = 'C';
-  for (let index = 0; index < BARCODE_LENGTH - 1; index += 1) {
-    out += BARCODE_ALPHABET[bytes[index]! % BARCODE_ALPHABET.length];
+  let out = '';
+  for (let index = 0; index < BARCODE_DIGITS; index += 1) {
+    const digit = index === 0 ? randomInt(1, 10) : randomInt(0, 10);
+    out += String(digit);
   }
   return out;
 }
@@ -90,14 +101,20 @@ export async function rotateCustomerBarcode(
   db: Database,
   params: { tenantId: string; customerId: string },
 ): Promise<string> {
-  for (let attempt = 0; attempt < 5; attempt += 1) {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
     const barcode = newBarcode();
-    const updated = await db
-      .update(customers)
-      .set({ barcode, updatedAt: new Date() })
-      .where(and(eq(customers.tenantId, params.tenantId), eq(customers.id, params.customerId)))
-      .returning({ barcode: customers.barcode });
-    if (updated[0]) return updated[0].barcode;
+    try {
+      const updated = await db
+        .update(customers)
+        .set({ barcode, updatedAt: new Date() })
+        .where(and(eq(customers.tenantId, params.tenantId), eq(customers.id, params.customerId)))
+        .returning({ barcode: customers.barcode });
+      if (updated[0]) return updated[0].barcode;
+    } catch (caught) {
+      // Eight digits collide eventually; another customer holding this one is
+      // the only failure worth retrying, and the next number is as good.
+      if (!isUniqueViolation(caught)) throw caught;
+    }
   }
   throw errors.internal('The barcode could not be replaced.');
 }

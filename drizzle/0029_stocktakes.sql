@@ -1,4 +1,6 @@
-CREATE TYPE "public"."stocktake_status" AS ENUM('OPEN', 'CLOSED');
+DO $$ BEGIN
+  CREATE TYPE "public"."stocktake_status" AS ENUM('OPEN', 'CLOSED');
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 --> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "stocktakes" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
@@ -14,9 +16,13 @@ CREATE TABLE IF NOT EXISTS "stocktakes" (
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "stocktakes_branch_idx" ON "stocktakes" ("tenant_id", "branch_id", "created_at" DESC);
 --> statement-breakpoint
-ALTER TABLE "stocktakes" ADD CONSTRAINT "stocktakes_branch_fk" FOREIGN KEY ("tenant_id", "branch_id") REFERENCES "branches"("tenant_id", "id") ON DELETE CASCADE;
+DO $$ BEGIN
+  ALTER TABLE "stocktakes" ADD CONSTRAINT "stocktakes_branch_fk" FOREIGN KEY ("tenant_id", "branch_id") REFERENCES "branches"("tenant_id", "id") ON DELETE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 --> statement-breakpoint
-ALTER TABLE "stocktakes" ADD CONSTRAINT "stocktakes_created_by_fk" FOREIGN KEY ("created_by_user_id") REFERENCES "users"("id") ON DELETE SET NULL;
+DO $$ BEGIN
+  ALTER TABLE "stocktakes" ADD CONSTRAINT "stocktakes_created_by_fk" FOREIGN KEY ("created_by_user_id") REFERENCES "users"("id") ON DELETE SET NULL;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 --> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "stocktake_lines" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
@@ -30,6 +36,10 @@ CREATE TABLE IF NOT EXISTS "stocktake_lines" (
 --> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "stocktake_lines_uq" ON "stocktake_lines" ("stocktake_id", "inventory_item_id");
 --> statement-breakpoint
-ALTER TABLE "stocktake_lines" ADD CONSTRAINT "stocktake_lines_stocktake_fk" FOREIGN KEY ("stocktake_id") REFERENCES "stocktakes"("id") ON DELETE CASCADE;
+DO $$ BEGIN
+  ALTER TABLE "stocktake_lines" ADD CONSTRAINT "stocktake_lines_stocktake_fk" FOREIGN KEY ("stocktake_id") REFERENCES "stocktakes"("id") ON DELETE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 --> statement-breakpoint
-ALTER TABLE "stocktake_lines" ADD CONSTRAINT "stocktake_lines_item_fk" FOREIGN KEY ("inventory_item_id") REFERENCES "inventory_items"("id") ON DELETE CASCADE;
+DO $$ BEGIN
+  ALTER TABLE "stocktake_lines" ADD CONSTRAINT "stocktake_lines_item_fk" FOREIGN KEY ("inventory_item_id") REFERENCES "inventory_items"("id") ON DELETE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;

@@ -1,6 +1,6 @@
 [Unit]
 Description=Cafe till (local server)
-After=network.target
+After=network.target postgresql.service
 Wants=network.target
 
 [Service]
@@ -9,7 +9,7 @@ User=cafe
 Group=cafe
 WorkingDirectory=/opt/cafe/app
 EnvironmentFile=/opt/cafe/app/.env.local
-ExecStart=/usr/bin/env node scripts/local/start-pglite.mjs
+ExecStart=/usr/bin/env node scripts/local/start.mjs
 Restart=always
 RestartSec=5
 # The till must come back after a power cut without anyone logging in.

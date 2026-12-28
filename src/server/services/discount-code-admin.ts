@@ -247,7 +247,7 @@ export interface CodePreview {
  */
 export async function previewDiscountCode(
   db: Database,
-  params: { actor: SessionActor; code: string; orderId?: string },
+  params: { actor: SessionActor; code: string; orderId?: string; subtotalMinor?: number },
 ): Promise<CodePreview> {
   const tenantId = resolveTenantScope(params.actor, null);
   const normalized = params.code.trim().toUpperCase();
@@ -257,10 +257,16 @@ export async function previewDiscountCode(
     .where(and(eq(discountCodes.tenantId, tenantId), eq(discountCodes.code, normalized)))
     .limit(1);
   const row = rows[0];
-  if (!row) throw errors.validation('That code does not exist.');
-  if (row.revokedAt) throw errors.validation('That code has been cancelled.');
-  if (row.expiresAt && row.expiresAt.getTime() <= Date.now()) throw errors.validation('That code has expired.');
-  if (row.maxUses !== null && row.usedCount >= row.maxUses) throw errors.validation('That code has already been used.');
+  // The reason is carried in `field` so a screen can say it in its own language:
+  // a cashier at the counter needs to know which rule stopped the code.
+  if (!row) throw errors.validation('That code does not exist.', [{ field: 'DISCOUNT_NOT_FOUND', message: 'unknown code' }]);
+  if (row.revokedAt) throw errors.validation('That code has been cancelled.', [{ field: 'DISCOUNT_REVOKED', message: 'cancelled' }]);
+  if (row.expiresAt && row.expiresAt.getTime() <= Date.now()) {
+    throw errors.validation('That code has expired.', [{ field: 'DISCOUNT_EXPIRED', message: 'expired' }]);
+  }
+  if (row.maxUses !== null && row.usedCount >= row.maxUses) {
+    throw errors.validation('That code has already been used.', [{ field: 'DISCOUNT_USED', message: 'used up' }]);
+  }
 
   let appliesMinor: number | null = null;
   if (params.orderId) {
@@ -273,13 +279,24 @@ export async function previewDiscountCode(
     if (order) {
       assertBranchAccess(params.actor, tenantId, order.branchId);
       if (row.branchId && row.branchId !== order.branchId) {
-        throw errors.validation('That code belongs to another branch.');
+        throw errors.validation('That code belongs to another branch.', [
+          { field: 'DISCOUNT_BRANCH', message: 'another branch' },
+        ]);
       }
       appliesMinor =
         row.kind === 'PERCENT'
           ? Math.floor((order.subtotalMinor * (row.percentBp ?? 0)) / 10_000)
           : Math.min(row.amountMinor ?? 0, order.subtotalMinor);
     }
+  } else if (params.subtotalMinor !== undefined) {
+    // The till asks before the order exists: the same arithmetic, on the subtotal
+    // it has rung up so far. The order's own discount is still computed by the
+    // order path when the sale is made.
+    const subtotal = Math.max(0, Math.trunc(params.subtotalMinor));
+    appliesMinor =
+      row.kind === 'PERCENT'
+        ? Math.floor((subtotal * (row.percentBp ?? 0)) / 10_000)
+        : Math.min(row.amountMinor ?? 0, subtotal);
   }
 
   return {

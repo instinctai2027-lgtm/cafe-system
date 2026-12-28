@@ -1,5 +1,6 @@
 'use client';
 
+import { createRequestKeys } from '@/lib/request-key';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 
@@ -34,6 +35,7 @@ export function RefundScreen({
 }) {
   const { t } = useI18n();
   const router = useRouter();
+  const [keys] = useState(createRequestKeys);
   const [openId, setOpenId] = useState<string | null>(null);
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
@@ -54,15 +56,18 @@ export function RefundScreen({
     if (amountMinor <= 0) return;
     setBusy(true);
     setNotice(null);
+    const signature = `${payment.id}:${payment.refundedMinor}:${amountMinor}`;
     try {
       await apiFetch(`/api/payments/${payment.id}/refund`, {
         method: 'POST',
+        headers: { 'idempotency-key': keys.keyFor(signature) },
         body: JSON.stringify({
           amountMinor,
           managerPin: pin,
           ...(reason.trim() ? { reason: reason.trim() } : {}),
         }),
       });
+      keys.done(signature);
       setOpenId(null);
       setNotice({ tone: 'ok', text: t('refunds.done', { amount: formatMoney(amountMinor, currency) }) });
       router.refresh();

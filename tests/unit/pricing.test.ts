@@ -37,6 +37,37 @@ describe('priceOrder', () => {
     expect(result.lines[0]?.modifiers).toHaveLength(2);
   });
 
+  it('charges the price this product gives the option, not the option default', () => {
+    // Oat milk costs 10.00 on the menu; this item charges 12.50 for it.
+    const prices = new Map([['p-flat:m-oat', 1250]]);
+    const result = priceOrder({
+      lines: [{ productId: 'p-flat', quantity: 1, modifierIds: ['m-med', 'm-oat'] }],
+      products,
+      groups,
+      modifiers,
+      modifierPrices: prices,
+      taxRateBp: 0,
+      serviceChargeBp: 0,
+    });
+    expect(result.lines[0]?.modifiers.find((m) => m.modifierId === 'm-oat')?.priceDeltaMinor).toBe(1250);
+    // 7000 + 700 + 1250, and the snapshot on the line carries the price charged.
+    expect(result.totalMinor).toBe(8950);
+    expect(result.lines[0]?.modifiersTotalMinor).toBe(1950);
+  });
+
+  it('falls back to the option default when the product has no price of its own', () => {
+    const result = priceOrder({
+      lines: [{ productId: 'p-flat', quantity: 1, modifierIds: ['m-med', 'm-oat'] }],
+      products,
+      groups,
+      modifiers,
+      modifierPrices: new Map([['p-other:m-oat', 9999]]),
+      taxRateBp: 0,
+      serviceChargeBp: 0,
+    });
+    expect(result.lines[0]?.modifiers.find((m) => m.modifierId === 'm-oat')?.priceDeltaMinor).toBe(1000);
+  });
+
   it('requires a choice in a required group', () => {
     try {
       priceOrder({ lines: [{ productId: 'p-flat', quantity: 1, modifierIds: [] }], products, groups, modifiers, taxRateBp: 0, serviceChargeBp: 0 });

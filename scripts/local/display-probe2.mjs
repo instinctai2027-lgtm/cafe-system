@@ -1,0 +1,15 @@
+import pg from 'pg';
+const c = new pg.Client({ connectionString: process.env.DATABASE_URL });
+await c.connect();
+const { rows: st } = await c.query(`select user_id, order_id, payment_mode from display_state where order_id is not null`);
+console.log('state', st);
+const orderId = st[0].order_id;
+await c.query(`update orders set status = 'READY', updated_at = now() where id = $1`, [orderId]);
+const { rows: o } = await c.query(`select order_number, status, branch_id from orders where id = $1`, [orderId]);
+console.log('order now', o);
+const { rows: u } = await c.query(`select display_token from users where id = $1`, [st[0].user_id]);
+const res = await fetch(`http://localhost:3000/api/display/state?token=${encodeURIComponent(u[0].display_token)}`);
+const body = await res.json();
+console.log('api order', JSON.stringify(body.data.order && { number: body.data.order.orderNumber, status: body.data.order.status }));
+console.log('api draft', JSON.stringify(body.data.draft), 'payment', JSON.stringify(body.data.payment));
+await c.end();

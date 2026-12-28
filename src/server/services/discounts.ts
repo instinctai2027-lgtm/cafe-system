@@ -1,4 +1,5 @@
 import { and, eq } from 'drizzle-orm';
+import { netPaidSql } from '@/server/services/settled';
 import type { Database } from '@/db';
 import { withTransaction } from '@/db';
 import { discountCodeRedemptions, discountCodes, orderDiscounts, orders, payments } from '@/db/schema';
@@ -24,7 +25,7 @@ export const MANAGER_APPROVAL_THRESHOLD_BP = 1000; // 10 percent
 const DISCOUNTABLE_STATUSES = ['SUBMITTED', 'IN_PREP', 'READY', 'SERVED'] as const;
 
 export interface ApplyDiscountInput {
-  readonly actor: SessionActor;
+  readonly actor?: SessionActor;
   readonly orderId: string;
   readonly kind?: 'PERCENT' | 'AMOUNT';
   /** Basis points for PERCENT (1000 = 10%), minor units for AMOUNT. */
@@ -44,6 +45,14 @@ export interface ApplyDiscountInput {
    * not need a manager PIN however large it is.
    */
   readonly authorisedByPoints?: boolean;
+  /**
+   * A customer placing their own order on the website.
+   *
+   * There is no staff actor to check, so the checks are different: the order has
+   * to belong to this customer, and only a manager-issued code can be applied -
+   * a customer cannot choose a free-form value the way a cashier can.
+   */
+  readonly customerScope?: { readonly tenantId: string; readonly customerId: string };
   readonly meta?: { ip?: string | null; userAgent?: string | null };
 }
 
@@ -75,21 +84,30 @@ export async function applyOrderDiscount(db: Database, input: ApplyDiscountInput
     const order = orderRows[0];
     if (!order) throw errors.notFound('Order not found.');
 
-    const tenantId = resolveTenantScope(input.actor, order.tenantId);
-    assertBranchAccess(input.actor, tenantId, order.branchId);
-    assertCan(input.actor, 'order:discount', order.branchId);
+    const tenantId = input.customerScope
+      ? input.customerScope.tenantId
+      : resolveTenantScope(input.actor as SessionActor, order.tenantId);
+    if (input.customerScope) {
+      if (order.tenantId !== input.customerScope.tenantId) throw errors.notFound('Order not found.');
+      if (order.customerId !== input.customerScope.customerId) {
+        throw errors.forbidden('This order belongs to another customer.');
+      }
+      if (!input.code) throw errors.validation('A discount needs a code.');
+    } else {
+      const staff = input.actor as SessionActor;
+      assertBranchAccess(staff, tenantId, order.branchId);
+      assertCan(staff, 'order:discount', order.branchId);
+    }
 
     if (!DISCOUNTABLE_STATUSES.includes(order.status as (typeof DISCOUNTABLE_STATUSES)[number])) {
       throw errors.conflict('Only a sent order can take a discount.');
     }
 
     const paidRows = await tx
-      .select({ amountMinor: payments.amountMinor, status: payments.status })
+      .select({ paid: netPaidSql })
       .from(payments)
       .where(and(eq(payments.tenantId, tenantId), eq(payments.orderId, order.id)));
-    const paidMinor = paidRows
-      .filter((row) => row.status === 'COMPLETED')
-      .reduce((sum, row) => sum + row.amountMinor, 0);
+    const paidMinor = paidRows[0]?.paid ?? 0;
 
     // A code carries its own value, so the branch on how the discount is
     // authorised happens here: either a manager-issued code (no PIN, the value
@@ -173,7 +191,7 @@ export async function applyOrderDiscount(db: Database, input: ApplyDiscountInput
       requestedMinor: value,
       appliedMinor,
       reason,
-      actorUserId: input.actor.userId,
+      actorUserId: input.actor?.userId ?? null,
       approvedByUserId,
     };
 
@@ -186,8 +204,8 @@ export async function applyOrderDiscount(db: Database, input: ApplyDiscountInput
     await writeAuditLog(tx, {
       tenantId,
       branchId: order.branchId,
-      actorUserId: input.actor.userId,
-      actorRole: input.actor.roles.map((role) => role.code).join(','),
+      actorUserId: input.actor?.userId ?? null,
+      actorRole: input.actor?.roles.map((role) => role.code).join(',') ?? 'CUSTOMER',
       action: 'order.discount_applied',
       entityType: 'order',
       entityId: order.id,
@@ -204,7 +222,7 @@ export async function applyOrderDiscount(db: Database, input: ApplyDiscountInput
         codeId: codeRow.id,
         orderId: order.id,
         appliedMinor,
-        redeemedByUserId: input.actor.userId,
+        redeemedByUserId: input.actor?.userId ?? null,
       });
       await tx
         .update(discountCodes)
@@ -213,8 +231,8 @@ export async function applyOrderDiscount(db: Database, input: ApplyDiscountInput
       await writeAuditLog(tx, {
         tenantId,
         branchId: order.branchId,
-        actorUserId: input.actor.userId,
-        actorRole: input.actor.roles.map((role) => role.code).join(','),
+        actorUserId: input.actor?.userId ?? null,
+        actorRole: input.actor?.roles.map((role) => role.code).join(',') ?? 'CUSTOMER',
         action: 'order.discount_code_redeemed',
         entityType: 'order',
         entityId: order.id,

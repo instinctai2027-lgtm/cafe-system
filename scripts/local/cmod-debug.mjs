@@ -1,0 +1,20 @@
+import puppeteer from 'puppeteer-core';
+const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], defaultViewport: { width: 430, height: 900 } });
+const page = await browser.newPage();
+await page.setCookie({ name: 'cms_customer', value: 'verify-c-modifiers-token-0123456789', domain: 'localhost', path: '/' });
+page.on('console', (m) => console.log('console:', m.type(), m.text().slice(0, 200)));
+page.on('pageerror', (e) => console.log('pageerror:', e.message.slice(0, 300)));
+await page.goto('http://localhost:3000/c', { waitUntil: 'networkidle2' });
+await page.evaluate(() => {
+  const b = [...document.querySelectorAll('button')].find((x) => (x.textContent || '').includes('إسبريسو'));
+  b.click();
+});
+await page.waitForSelector('[data-modifier-sheet]');
+console.log('options:', await page.evaluate(() => [...document.querySelectorAll('[data-modifier-option]')].map((b) => [b.dataset.modifierOption, b.getAttribute('aria-pressed'), b.textContent.trim()])));
+await page.evaluate(() => document.querySelector('[data-modifier-option]').click());
+await new Promise((r) => setTimeout(r, 500));
+console.log('after js click:', await page.evaluate(() => [document.querySelector('[data-modifier-option]').getAttribute('aria-pressed'), document.querySelector('[data-add-line]').textContent]));
+await page.click('[data-modifier-option]');
+await new Promise((r) => setTimeout(r, 500));
+console.log('after puppeteer click:', await page.evaluate(() => [document.querySelector('[data-modifier-option]').getAttribute('aria-pressed'), document.querySelector('[data-add-line]').textContent]));
+await browser.close();

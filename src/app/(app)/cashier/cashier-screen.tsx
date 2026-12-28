@@ -1,5 +1,6 @@
 'use client';
 
+import { createRequestKeys } from '@/lib/request-key';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { OrderView } from '@/server/services/order-view';
@@ -44,6 +45,7 @@ export function CashierScreen({
   initialShift,
 }: CashierScreenProps) {
   const { t, locale } = useI18n();
+  const [keys] = useState(createRequestKeys);
   const [orders, setOrders] = useState(initialOrders);
   const [selectedId, setSelectedId] = useState<string | null>(initialOrders[0]?.id ?? null);
   const [shift, setShift] = useState<ShiftSummary | null>(initialShift);
@@ -174,12 +176,14 @@ export function CashierScreen({
     setBusy(true);
     setError(null);
     setMessage(null);
+    const signature = `pay:${selected.id}:${method}:${minor}`;
     try {
       await apiFetch(`/api/orders/${selected.id}/payments`, {
         method: 'POST',
-        headers: { 'idempotency-key': crypto.randomUUID() },
+        headers: { 'idempotency-key': keys.keyFor(signature) },
         body: JSON.stringify({ method, amountMinor: minor }),
       });
+      keys.done(signature);
       await reload();
       const refreshed = await apiFetch<{ order: OrderView }>(`/api/orders/${selected.id}`);
       setMessage(

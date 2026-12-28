@@ -29,8 +29,10 @@ export const POST = route(async (request: Request) => {
   const db = getDb();
   const actor = await requireActorFromRequest(db, request);
   const input = parseBody(callSchema, await readJson(request));
-  const call = await callManager(db, { actor, branchId: input.branchId, note: input.note ?? null });
-  return jsonOk({ call });
+  const result = await callManager(db, { actor, branchId: input.branchId, note: input.note ?? null });
+  // A tap while the call is still waiting returns the same call, not an error:
+  // the screen says "already raised" and the manager sees one card.
+  return jsonOk({ call: result.call, already: result.already });
 });
 
 export const PATCH = route(async (request: Request) => {

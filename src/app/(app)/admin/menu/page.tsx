@@ -7,6 +7,7 @@ import { requirePagePermission } from '@/server/auth/page';
 import { resolveTenantScope } from '@/server/auth/actor';
 import { getLocale } from '@/lib/i18n/server';
 import { translate } from '@/lib/i18n/dictionary';
+import { listModifierGroups, productModifierPriceMap } from '@/server/services/modifier-admin';
 import { MenuAdmin, type MenuSection } from './menu-admin-screen';
 
 export const dynamic = 'force-dynamic';
@@ -38,6 +39,19 @@ export default async function MenuPage() {
     db.select({ currency: branches.currency }).from(branches).where(eq(branches.tenantId, tenantId)).limit(1),
   ]);
 
+  const groups = await listModifierGroups(db, { actor });
+  const priceOverrides = await productModifierPriceMap(db, { actor });
+  const choiceGroups = groups.map((group) => ({
+    id: group.id,
+    name: group.nameAr || group.name,
+    productIds: group.productIds,
+    options: group.modifiers.map((option) => ({
+      id: option.id,
+      name: option.nameAr || option.name,
+      priceDeltaMinor: option.priceDeltaMinor,
+    })),
+  }));
+
   const sections: MenuSection[] = sectionRows.map((section) => ({
     id: section.id,
     name: section.name,
@@ -66,13 +80,21 @@ export default async function MenuPage() {
           <Link href="/admin" className="rounded-md border border-neutral-300 px-2.5 py-1.5 text-xs font-medium">
             {t('admin.title')}
           </Link>
+          <Link href="/admin/menu/modifiers" className="rounded-md border border-neutral-300 px-2.5 py-1.5 text-xs font-medium">
+            {t('modifiers.title')}
+          </Link>
           <Link href="/admin/branches" className="rounded-md border border-neutral-300 px-2.5 py-1.5 text-xs font-medium">
             {t('branches.title')}
           </Link>
         </div>
       </header>
 
-      <MenuAdmin sections={sections} currency={branchRows[0]?.currency ?? 'EGP'} />
+      <MenuAdmin
+        sections={sections}
+        currency={branchRows[0]?.currency ?? 'EGP'}
+        choiceGroups={choiceGroups}
+        priceOverrides={priceOverrides}
+      />
     </div>
   );
 }

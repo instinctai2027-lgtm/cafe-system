@@ -1,4 +1,5 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
+import { netPaidSql } from '@/server/services/settled';
 import type { Database, Db } from '@/db';
 import { diningTables, orders, payments } from '@/db/schema';
 import { assertBranchAccess, assertCan, resolveTenantScope } from '@/server/auth/actor';
@@ -69,7 +70,7 @@ export async function listOpenOrdersOnTable(db: Db, params: { tenantId: string; 
       orderNumber: orders.orderNumber,
       status: orders.status,
       totalMinor: orders.totalMinor,
-      paidMinor: sql<number>`coalesce(sum(case when ${payments.status} = 'COMPLETED' then ${payments.amountMinor} else 0 end), 0)::int`,
+      paidMinor: netPaidSql,
     })
     .from(orders)
     .leftJoin(payments, eq(payments.orderId, orders.id))

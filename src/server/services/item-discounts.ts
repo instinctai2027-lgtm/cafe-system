@@ -1,4 +1,5 @@
 import { and, eq, sql } from 'drizzle-orm';
+import { netPaidSql } from '@/server/services/settled';
 import type { Database } from '@/db';
 import { withTransaction } from '@/db';
 import { orderItems, orders, payments } from '@/db/schema';
@@ -110,10 +111,10 @@ export async function applyItemDiscount(db: Database, input: ItemDiscountInput):
     if (totalMinor < 0) throw errors.conflict('That discount would make the order negative.');
 
     const paidRows = await tx
-      .select({ amountMinor: payments.amountMinor, status: payments.status })
+      .select({ paid: netPaidSql })
       .from(payments)
       .where(and(eq(payments.tenantId, tenantId), eq(payments.orderId, order.id)));
-    const paidMinor = paidRows.filter((row) => row.status === 'COMPLETED').reduce((sum, row) => sum + row.amountMinor, 0);
+    const paidMinor = paidRows[0]?.paid ?? 0;
     if (paidMinor > totalMinor) throw errors.conflict('This order is already paid beyond the new total. Refund first.');
 
     await tx

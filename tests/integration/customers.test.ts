@@ -48,7 +48,9 @@ describe('customer accounts', () => {
     });
     expect(created.phone).toBe('+201012345678');
     expect(created.phoneDisplay).toBe('0101 234 5678');
-    expect(created.barcode).toMatch(/^C[A-Z0-9]+$/);
+    // The counter's field takes digits, so the barcode is eight of them and never
+    // starts with a zero (which would read back shorter than it is).
+    expect(created.barcode).toMatch(/^[1-9][0-9]{7}$/);
     // The barcode must not contain the number it belongs to.
     expect(created.barcode).not.toContain('1012345678');
 
@@ -192,15 +194,15 @@ describe('customer barcode', () => {
       name: 'Barcode Test',
     });
 
-    expect(created.barcode).toMatch(/^C[A-Z2-9]{19}$/);
+    expect(created.barcode).toMatch(/^[1-9][0-9]{7}$/);
     expect(created.barcode).not.toContain('01033334444');
-    expect(created.barcode.length).toBe(20);
+    expect(created.barcode.length).toBe(8);
 
     const rotated = await rotateCustomerBarcode(db(), {
       tenantId: SEED.org,
       customerId: created.id,
     });
-    expect(rotated).toMatch(/^C[A-Z2-9]{19}$/);
+    expect(rotated).toMatch(/^[1-9][0-9]{7}$/);
     expect(rotated).not.toBe(created.barcode);
 
     // the old barcode no longer finds anybody

@@ -10,7 +10,7 @@ import { useEffect, useRef } from 'react';
  * value is the order number alone, so nothing about the customer travels in the
  * barcode.
  */
-export function OrderBarcode({ value, height = 56 }: { value: string; height?: number }) {
+export function OrderBarcode({ value, height = 56, width = 2 }: { value: string; height?: number; width?: number }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -22,7 +22,7 @@ export function OrderBarcode({ value, height = 56 }: { value: string; height?: n
         format: 'CODE128',
         displayValue: false,
         height,
-        width: 2,
+        width,
         margin: 0,
         background: '#ffffff',
         lineColor: '#111111',
@@ -31,7 +31,7 @@ export function OrderBarcode({ value, height = 56 }: { value: string; height?: n
     return () => {
       cancelled = true;
     };
-  }, [value, height]);
+  }, [value, height, width]);
 
   return <canvas ref={ref} className="mx-auto block max-w-full" aria-label={`order ${value}`} />;
 }

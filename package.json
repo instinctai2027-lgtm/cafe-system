@@ -9,22 +9,23 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
+    "db:migrate": "node scripts/local/migrate.mjs",
     "db:seed": "tsx src/db/seed.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "tenant:create": "tsx scripts/create-tenant.ts",
     "tenant:purge": "tsx scripts/purge-tenant.ts",
+    "db:setup": "node scripts/local/migrate.mjs",
     "local:preflight": "node scripts/local/preflight.mjs",
-    "local:start": "node scripts/local/start-pglite.mjs",
-    "local:backup": "node scripts/local/backup-pglite.mjs",
-    "local:restore": "node scripts/local/restore-pglite.mjs",
-    "local:migrate": "node scripts/local/migrate-pglite.mjs"
+    "local:start": "node scripts/local/start.mjs",
+    "start:local": "node scripts/local/start.mjs",
+    "local:backup": "node scripts/local/backup.mjs",
+    "local:restore": "node scripts/local/restore.mjs",
+    "local:customers": "node scripts/local/start-customers.mjs",
+    "db:clear-orders": "node scripts/local/clear-orders.mjs",
+    "lint": "eslint ."
   },
   "dependencies": {
-    "@electric-sql/pglite": "^0.6.4",
-    "@electric-sql/pglite-socket": "^0.3.5",
-    "@neondatabase/serverless": "^1.2.2",
     "drizzle-orm": "^0.45.4",
     "jsbarcode": "^3.12.3",
     "jsqr": "^1.4.0",
@@ -43,11 +44,16 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "drizzle-kit": "^0.31.11",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^15.5.31",
     "postcss": "^8.5.35",
     "puppeteer-core": "^26.3.0",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "postcss": "^8.5.35"
   }
 }

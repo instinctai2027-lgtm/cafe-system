@@ -22,6 +22,10 @@ export const POST = route(async (request: Request) => {
   if (!timingSafeEqualString(secret, requireEnv('INTERNAL_JOB_SECRET'))) {
     throw errors.forbidden('Invalid internal job secret.');
   }
-  const report = await dispatchOutbox(getDb());
+  // A boot after a long outage has a backlog: the caller may ask for a bigger
+  // batch than the steady-state default of 25.
+  const requested = Number.parseInt(new URL(request.url).searchParams.get('limit') ?? '', 10);
+  const limit = Number.isFinite(requested) ? Math.min(Math.max(requested, 1), 200) : undefined;
+  const report = await dispatchOutbox(getDb(), { limit });
   return jsonOk(report);
 });

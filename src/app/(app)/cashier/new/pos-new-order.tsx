@@ -47,7 +47,6 @@ export function PosNewOrder({
       </div>
 
       <CustomerBar value={customer} onChange={setCustomer} />
-      {!customer ? <p className="text-xs text-amber-800">{t('customer.required')}</p> : null}
       {error ? <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
       {placed ? (
         <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
@@ -96,6 +95,12 @@ export function PosNewOrder({
           }
         }}
       />
+
+      {/* The reason the order cannot go sits where the button that refuses it is,
+          not at the top of the screen: the cashier reads it under their thumb. */}
+      {!customer ? (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">{t('customer.required')}</p>
+      ) : null}
     </div>
   );
 }

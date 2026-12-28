@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, notInArray } from 'drizzle-orm';
+import { and, desc, eq, notInArray } from 'drizzle-orm';
 import type { Db } from '@/db';
 import { orderItems, orders } from '@/db/schema';
 import { assertBranchAccess, assertCan, resolveTenantScope } from '@/server/auth/actor';

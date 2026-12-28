@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
 import { SEED } from '@/db/seed-data';
-import { auditLogs, inventoryLedger, outboxEvents } from '@/db/schema';
+import { auditLogs, inventoryLedger, outboxEvents, products } from '@/db/schema';
 import { createStaffOrder } from '@/server/services/create-order';
 import { AppError } from '@/server/errors';
 import { actorFor, closeDb, db, orderCount, seed, setStockMilli, stockMilli } from '../helpers/db';
@@ -192,5 +192,45 @@ describe('order creation', () => {
     expect(ledgerAfter[0]?.count).toBe(ledgerBefore[0]?.count);
 
     await setStockMilli(SEED.inventory.maadiBeans, 5_000_000);
+  });
+});
+
+describe('a product with no station', () => {
+  it('still reaches a screen: the ticket goes to the kitchen', async () => {
+    // A product added before the form defaulted to a station keeps NONE in the
+    // database. Such a ticket used to be created for nobody: the kitchen filters
+    // on KITCHEN and the bar on BAR, so it was silently lost.
+    const actor = await actorFor('waiter.maadi@demo.local');
+    const [orphan] = await db()
+      .select()
+      .from(products)
+      .where(eq(products.id, SEED.products.espresso))
+      .limit(1);
+    const inserted = await db()
+      .insert(products)
+      .values({
+        tenantId: orphan!.tenantId,
+        categoryId: orphan!.categoryId,
+        name: `Orphan ${Date.now()}`,
+        sku: `ORPHAN-${Date.now()}`,
+        basePriceMinor: 5000,
+        station: 'NONE',
+      })
+      .returning();
+    const productId = inserted[0]!.id;
+
+    const result = await createStaffOrder(db(), {
+      actor,
+      idempotencyKey: `idem-orphan-${Date.now()}`,
+      input: {
+        branchId: SEED.branchMaadi,
+        source: 'WAITER',
+        serviceType: 'TAKEAWAY',
+        status: 'SUBMITTED',
+        items: [{ productId, quantity: 1, modifierIds: [] }],
+      },
+    });
+
+    expect(result.order.items[0]?.station).toBe('KITCHEN');
   });
 });

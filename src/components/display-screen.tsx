@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { formatMoney } from '@/lib/ui/format';
 import { useI18n } from '@/lib/i18n/client';
 import { FullscreenToggle } from '@/components/fullscreen-toggle';
+import { isSoundUnlocked, playChime, unlockSound } from '@/lib/alerts/sound';
 
 interface DisplayOrder {
   orderNumber: number;
@@ -38,6 +39,8 @@ interface DisplayView {
     walletNumber: string | null;
     instapayHandle: string | null;
   } | null;
+  /** A manager call this counter made and nobody has answered yet. */
+  managerCall?: { id: string; calledAt: string; calledByName: string } | null;
 }
 
 /** Where the device remembers the screen it was paired with. */
@@ -55,7 +58,6 @@ export function DisplayScreen({
   branchId,
   displayToken,
   branchName,
-  cashierName,
   cafeName,
   initial,
 }: {
@@ -68,6 +70,29 @@ export function DisplayScreen({
 }) {
   const { t } = useI18n();
   const [view, setView] = useState<DisplayView>(initial);
+  const [soundReady, setSoundReady] = useState(false);
+  /** The order whose "ready" chime already played, so it plays once. */
+  const rungFor = useRef<number | null>(null);
+
+  useEffect(() => {
+    setSoundReady(isSoundUnlocked(`display:${displayToken}`));
+  }, [displayToken]);
+  // A call for the manager is shown to the room, not kept on the till's screen:
+  // it flashes until somebody answers it or the cashier withdraws it.
+  const managerBanner = view.managerCall ? (
+    <div className="fixed inset-x-0 top-0 z-50 animate-pulse bg-red-600 px-6 py-4 text-center text-2xl font-bold text-white">
+      {t('display.managerCalled')}
+    </div>
+  ) : null;
+
+
+  useEffect(() => {
+    const order = view.order;
+    if (!order || order.status !== 'READY') return;
+    if (rungFor.current === order.orderNumber) return;
+    rungFor.current = order.orderNumber;
+    playChime(0.35);
+  }, [view.order]);
 
   useEffect(() => {
     // Scan once, and this device is paired: the token it was opened with is kept,
@@ -117,6 +142,7 @@ export function DisplayScreen({
       const target = draftPayment.mode === 'INSTAPAY' ? draftPayment.instapayHandle : draftPayment.walletNumber;
       return (
         <main className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-neutral-950 p-10 text-center text-white">
+          {managerBanner}
           <p className="text-2xl text-neutral-400">
             {draftPayment.mode === 'INSTAPAY' ? t('display.instapay') : t('display.ewallet')}
           </p>
@@ -130,13 +156,13 @@ export function DisplayScreen({
               <p className="text-5xl font-semibold tracking-wide" dir="ltr">
                 {target}
               </p>
-              <p className="text-base text-neutral-500">{view.cashierName || cashierName || ''}</p>
+
             </div>
           ) : (
             <p className="text-2xl text-amber-300">{t('display.contactCashier')}</p>
           )}
           <p className="mt-8 text-sm text-neutral-600">
-            {view.branchName || branchName} · {view.cashierName || cashierName || ''}
+            {view.branchName || branchName}
           </p>
         </main>
       );
@@ -145,6 +171,7 @@ export function DisplayScreen({
     if (view.draft && view.draft.items.length > 0) {
       return (
         <main className="flex min-h-dvh flex-col gap-6 bg-neutral-950 p-10 text-white">
+          {managerBanner}
           <header className="border-b border-neutral-800 pb-4 text-center">
             <h1 className="text-3xl font-semibold">{view.cafeName || cafeName || branchName}</h1>
             <p className="text-sm text-neutral-500">{view.branchName || branchName}</p>
@@ -179,7 +206,7 @@ export function DisplayScreen({
           </section>
           <footer className="flex flex-col items-center gap-1 text-sm text-neutral-600">
             <p className="text-xs text-neutral-600">
-              {view.branchName || branchName} · {view.cashierName || cashierName || ''}
+              {view.branchName || branchName}
             </p>
           </footer>
         </main>
@@ -188,6 +215,9 @@ export function DisplayScreen({
 
     return (
       <main className="relative flex min-h-dvh flex-col items-center justify-center gap-3 bg-neutral-950 p-10 text-center text-white">
+        {/* A call made while no order is on the screen is still a customer
+            waiting at the counter: the welcome screen has to show it too. */}
+        {managerBanner}
         <div className="absolute end-4 top-4 text-neutral-600">
           <FullscreenToggle />
         </div>
@@ -195,13 +225,46 @@ export function DisplayScreen({
         <p className="text-2xl text-neutral-500">{view.branchName || branchName}</p>
         <p className="text-xl text-neutral-400">{t('display.welcome')}</p>
         <p className="mt-8 text-sm text-neutral-600">
-          {view.branchName || branchName} · {view.cashierName || cashierName || ''}
+          {view.branchName || branchName}
         </p>
       </main>
     );
   }
 
   const order = view.order;
+
+
+  if (order.status === 'READY') {
+    return (
+      <main className="relative flex min-h-dvh flex-col items-center justify-center gap-4 bg-emerald-950 p-10 text-center text-white">
+        {managerBanner}
+        <div className="absolute end-4 top-4 text-neutral-400">
+          <FullscreenToggle />
+        </div>
+        <p className="text-3xl font-semibold text-emerald-300">{t('display.readyTitle')}</p>
+        <p className="text-[9rem] font-black leading-none tabular-nums">
+          <bdi>{order.orderNumber}</bdi>
+        </p>
+        <p className="text-3xl text-neutral-200">{t('display.readyLine')}</p>
+        {soundReady ? null : (
+          <button
+            type="button"
+            onClick={async () => {
+              const ok = await unlockSound(`display:${displayToken}`);
+              setSoundReady(ok);
+              if (ok) playChime(0.35);
+            }}
+            className="mt-4 rounded-lg border border-emerald-500 px-3 py-2 text-sm text-emerald-200"
+          >
+            {t('alerts.enable')}
+          </button>
+        )}
+        <p className="mt-6 text-sm text-neutral-500">
+          {view.branchName || branchName}
+        </p>
+      </main>
+    );
+  }
 
   // While the cashier is taking an e-wallet or InstaPay payment, the screen stops
   // listing items and becomes a payment slip: the total first, then where to send
@@ -228,7 +291,7 @@ export function DisplayScreen({
             <p dir="ltr" className="text-5xl font-semibold tracking-wider tabular-nums">
               {target}
             </p>
-            <p className="text-base text-neutral-500">{cashierName ?? ''}</p>
+
           </div>
         ) : (
           <p className="text-2xl text-amber-300">{t('display.contactCashier')}</p>
@@ -254,7 +317,7 @@ export function DisplayScreen({
         <p className="text-2xl text-emerald-400">{t('display.paid')}</p>
         <p className="text-lg text-neutral-400">{t('display.thanksLine')}</p>
         <p className="mt-6 text-sm text-neutral-600">
-          {view.branchName || branchName} · {view.cashierName || cashierName || ''}
+          {view.branchName || branchName}
         </p>
       </main>
     );
@@ -316,7 +379,7 @@ export function DisplayScreen({
           <span>{t('display.payWallet')}</span>
         </div>
         <p className="text-xs text-neutral-600">
-          {view.branchName || branchName} · {view.cashierName || cashierName || ''}
+          {view.branchName || branchName}
         </p>
       </footer>
     </main>

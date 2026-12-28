@@ -78,6 +78,8 @@ const FAILURE_KEYS: Record<string, FailureKey> = {
 
 interface CartLine {
   key: string;
+  /** Product plus the exact set of choices: two lines with the same signature are one line. */
+  signature: string;
   product: ComposerProduct;
   quantity: number;
   modifierIds: string[];
@@ -178,11 +180,6 @@ export function OrderComposer({
     [categories, activeCategory],
   );
   const products = useMemo(() => activeCategoryEntry?.products ?? [], [activeCategoryEntry]);
-  const activeCategoryName = activeCategoryEntry
-    ? locale === 'ar' && activeCategoryEntry.nameAr
-      ? activeCategoryEntry.nameAr
-      : activeCategoryEntry.name
-    : '';
 
   const subtotalMinor = cart.reduce(
     (sum, line) => sum + line.unitPriceMinor * line.quantity + line.modifiersTotalMinor * line.quantity,
@@ -216,18 +213,33 @@ export function OrderComposer({
       .flatMap((group) => group.modifiers)
       .filter((modifier) => modifierIds.includes(modifier.id));
     const modifiersTotalMinor = selected.reduce((sum, modifier) => sum + modifier.priceDeltaMinor, 0);
-    setCart((current) => [
-      ...current,
-      {
-        key: `${product.id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        product,
-        quantity,
-        modifierIds,
-        notes: '',
-        unitPriceMinor: product.priceMinor,
-        modifiersTotalMinor,
-      },
-    ]);
+    const signature = `${product.id}|${[...modifierIds].sort().join(',')}`;
+
+    setCart((current) => {
+      // The same item with the same choices is the same line: the second tap
+      // raises the quantity instead of stacking a twin under it. Different
+      // choices, or a line carrying a note, stay separate.
+      const existing = current.findIndex((line) => line.signature === signature && line.notes.trim() === '');
+      if (existing >= 0) {
+        const next = [...current];
+        const line = next[existing]!;
+        next[existing] = { ...line, quantity: line.quantity + quantity };
+        return next;
+      }
+      return [
+        ...current,
+        {
+          key: `${product.id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          signature,
+          product,
+          quantity,
+          modifierIds,
+          notes: '',
+          unitPriceMinor: product.priceMinor,
+          modifiersTotalMinor,
+        },
+      ];
+    });
     setSheetProduct(null);
   }
 
@@ -258,13 +270,15 @@ export function OrderComposer({
           .flatMap((group) => group.modifiers)
           .filter((modifier) => line.modifierIds.includes(modifier.id));
         const modifiersTotalMinor = selectedModifiers.reduce((sum, modifier) => sum + modifier.priceDeltaMinor, 0);
+        const keptIds = line.modifierIds.filter((id: string) =>
+          selectedModifiers.some((modifier) => modifier.id === id),
+        );
         lines.push({
           key: `${product.id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          signature: `${product.id}|${[...keptIds].sort().join(',')}`,
           product,
           quantity: line.quantity,
-          modifierIds: line.modifierIds.filter((id: string) =>
-            selectedModifiers.some((modifier) => modifier.id === id),
-          ),
+          modifierIds: keptIds,
           notes: line.notes ?? '',
           unitPriceMinor: product.priceMinor,
           modifiersTotalMinor,
@@ -378,7 +392,7 @@ export function OrderComposer({
           {!product.isAvailable && !product.is86 ? (
             <span className="text-xs text-neutral-500">{t('composer.off')}</span>
           ) : null}
-          <bdi className="ms-auto font-semibold">{formatMoney(product.priceMinor, currency)}</bdi>
+          <bdi className="ms-auto font-semibold tabular-nums">{formatMoney(product.priceMinor, currency)}</bdi>
         </span>
       </button>
     );
@@ -536,7 +550,7 @@ export function OrderComposer({
                     />
                   </div>
                   <span className="whitespace-nowrap text-sm font-medium">
-                    {formatMoney((line.unitPriceMinor + line.modifiersTotalMinor) * line.quantity, currency)}
+                    <span className="tabular-nums">{formatMoney((line.unitPriceMinor + line.modifiersTotalMinor) * line.quantity, currency)}</span>
                   </span>
                 </div>
                 <div className="mt-2 flex items-center gap-2">
@@ -569,7 +583,7 @@ export function OrderComposer({
           className="w-full rounded-lg border border-neutral-200 px-2.5 py-2 text-sm"
         />
 
-        <div className="flex flex-col gap-1 border-t border-neutral-100 pt-3 text-sm">
+        <div className="flex flex-col gap-1 border-t border-neutral-100 pt-3 text-sm tabular-nums">
           {serviceChargeMinor > 0 || taxMinor > 0 ? (
             <div className="flex items-center justify-between text-neutral-600">
               <span>{t('composer.subtotal')}</span>
@@ -588,9 +602,9 @@ export function OrderComposer({
               <span>{formatMoney(taxMinor, currency)}</span>
             </div>
           ) : null}
-          <div className="flex items-center justify-between text-base font-semibold">
+          <div className="flex items-center justify-between text-lg font-semibold">
             <span>{t('common.total')}</span>
-            <span>{formatMoney(totalMinor, currency)}</span>
+            <span className="tabular-nums">{formatMoney(totalMinor, currency)}</span>
           </div>
         </div>
 
@@ -612,7 +626,7 @@ export function OrderComposer({
           type="button"
           disabled={busy || cart.length === 0 || (serviceType === 'DINE_IN' && showTablePicker && !tableId)}
           onClick={handleSubmit}
-          className="rounded-lg bg-neutral-900 px-4 py-3 text-base font-medium text-white disabled:opacity-50"
+          className="min-h-14 rounded-lg bg-neutral-900 px-4 text-base font-semibold text-white disabled:opacity-50"
         >
           {busy ? t('composer.sending') : submitLabel}
         </button>

@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 
 import { apiFetch } from '@/lib/ui/api';
 import { errorMessage } from '@/lib/ui/error-message';
+import { copyText, selectText } from '@/lib/ui/clipboard';
 import { useI18n } from '@/lib/i18n/client';
 
 interface Entry {
@@ -42,14 +43,19 @@ export function ScreensAdmin({ site, branches }: { site: Entry; branches: Branch
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const copy = async (url: string) => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setNotice(t('screens.copied'));
-      setTimeout(() => setNotice(null), 2000);
-    } catch {
-      setError(t('screens.copyFailed'));
+  const copy = async (url: string, element?: Element | null) => {
+    const result = await copyText(url);
+    if (result === 'manual') {
+      // Every copy path was refused: select the address and say what to press.
+      selectText(element ?? null);
+      setError(null);
+      setNotice(t('screens.copyManual'));
+      setTimeout(() => setNotice(null), 6000);
+      return;
     }
+    setError(null);
+    setNotice(t('screens.copied'));
+    setTimeout(() => setNotice(null), 2000);
   };
 
   const rotate = (entry: Entry) =>
@@ -76,13 +82,18 @@ export function ScreensAdmin({ site, branches }: { site: Entry; branches: Branch
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="text-sm font-semibold">{entry.label}</span>
         {entry.detail ? <span className="text-xs text-neutral-500">{entry.detail}</span> : null}
-        <code dir="ltr" className="block truncate rounded bg-neutral-50 px-2 py-1 text-[11px] text-neutral-600">
+        <code
+          dir="ltr"
+          onClick={(event) => selectText(event.currentTarget)}
+          title={entry.url}
+          className="block select-all break-all rounded bg-neutral-50 px-2 py-1 text-[11px] text-neutral-600"
+        >
           {entry.url}
         </code>
         <div className="flex flex-wrap gap-2 pt-1">
           <button
             type="button"
-            onClick={() => void copy(entry.url)}
+            onClick={(event) => void copy(entry.url, event.currentTarget.parentElement?.parentElement?.querySelector('code') ?? null)}
             className="rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-medium"
           >
             {t('screens.copy')}

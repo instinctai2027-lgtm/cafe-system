@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '@/db';
-import { payments, shiftCashMovements, shifts, users } from '@/db/schema';
+import { shiftCashMovements, shifts, users } from '@/db/schema';
 import { assertBranchAccess, assertCan, resolveTenantScope } from '@/server/auth/actor';
 import type { SessionActor } from '@/server/auth/session';
 

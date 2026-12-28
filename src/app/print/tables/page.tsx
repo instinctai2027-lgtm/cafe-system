@@ -1,7 +1,6 @@
 import { headers } from 'next/headers';
 import { customerBaseUrl } from '@/lib/public-url';
 import { readPublicLink } from '@/server/services/public-link';
-import QRCode from 'qrcode';
 
 import { getDb } from '@/db';
 import { requirePagePermission } from '@/server/auth/page';

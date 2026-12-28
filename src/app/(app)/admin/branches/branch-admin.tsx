@@ -15,6 +15,7 @@ type Branch = {
   serviceChargeBp: number;
   taxRateBp: number;
   serviceMode: 'WAITER_SERVICE' | 'SELF_SERVICE';
+  deliveryScanRequired: boolean;
   address: string | null;
   phone: string | null;
   receiptHeader: string | null;
@@ -126,6 +127,7 @@ export function BranchSettings({ locale, branch }: { locale: Locale; branch: Bra
     taxPercent: percent(branch.taxRateBp),
     servicePercent: percent(branch.serviceChargeBp),
     serviceMode: branch.serviceMode,
+    deliveryScanRequired: branch.deliveryScanRequired,
     address: branch.address ?? '',
     phone: branch.phone ?? '',
     receiptHeader: branch.receiptHeader ?? '',
@@ -148,6 +150,7 @@ export function BranchSettings({ locale, branch }: { locale: Locale; branch: Bra
             taxRateBp: Math.round(Number(form.taxPercent) * 100),
             serviceChargeBp: Math.round(Number(form.servicePercent) * 100),
             serviceMode: form.serviceMode,
+            deliveryScanRequired: form.deliveryScanRequired,
             address: form.address || null,
             phone: form.phone || null,
             receiptHeader: form.receiptHeader || null,
@@ -181,6 +184,15 @@ export function BranchSettings({ locale, branch }: { locale: Locale; branch: Bra
           <option value="WAITER_SERVICE">{t('branches.modeWaiter')}</option>
           <option value="SELF_SERVICE">{t('branches.modeSelf')}</option>
         </select>
+      </label>
+      <label className="flex items-center gap-2 text-xs">
+        <input
+          type="checkbox"
+          checked={form.deliveryScanRequired}
+          onChange={(event) => setForm({ ...form, deliveryScanRequired: event.target.checked })}
+          className="h-4 w-4"
+        />
+        <span className="text-neutral-600">{t('branches.deliveryScan')}</span>
       </label>
       <label className="flex flex-col gap-1 text-xs">
         <span className="text-neutral-500">{t('branches.tax')}</span>

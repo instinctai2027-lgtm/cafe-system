@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
-import { SEED } from '@/db/seed-data';
+import { SEED, DEMO_MANAGER_PIN } from '@/db/seed-data';
 import { auditLogs, orderDiscounts, orders } from '@/db/schema';
 import { createStaffOrder } from '@/server/services/create-order';
 import { applyOrderDiscount, removeOrderDiscount } from '@/server/services/discounts';
@@ -103,7 +103,7 @@ describe('order discounts', () => {
       kind: 'PERCENT',
       value: 2500,
       reason: 'Staff meal',
-      managerPin: '2468',
+      managerPin: DEMO_MANAGER_PIN,
     });
     expect(view.discountMinor).toBeGreaterThan(0);
 

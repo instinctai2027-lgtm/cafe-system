@@ -3,6 +3,7 @@
 import { useState } from 'react';
 
 import { useI18n } from '@/lib/i18n/client';
+import { copyText } from '@/lib/ui/clipboard';
 
 /**
  * "My screen": the QR for this cashier's own customer display.
@@ -34,13 +35,14 @@ export function MyScreen() {
 
   const copy = async () => {
     if (!data) return;
-    try {
-      await navigator.clipboard.writeText(data.url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setError(t('screens.copyFailed'));
+    const result = await copyText(data.url);
+    if (result === 'manual') {
+      setError(t('screens.copyManual'));
+      return;
     }
+    setError(null);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
   };
 
   return (

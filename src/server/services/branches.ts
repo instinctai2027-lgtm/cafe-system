@@ -19,6 +19,8 @@ export interface BranchView {
   readonly receiptHeader: string | null;
   readonly receiptFooter: string | null;
   readonly serviceMode: 'WAITER_SERVICE' | 'SELF_SERVICE';
+  /** Handing an order over needs its receipt scanned. */
+  readonly deliveryScanRequired: boolean;
   readonly loyaltyPointsPerUnit: number;
   readonly loyaltyMaxRedeemBp: number;
   readonly loyaltyPointValueMinor: number;
@@ -60,6 +62,7 @@ function toView(row: typeof branches.$inferSelect): BranchView {
     timezone: row.timezone,
     serviceChargeBp: row.serviceChargeBp,
     serviceMode: row.serviceMode,
+    deliveryScanRequired: row.deliveryScanRequired,
     taxRateBp: row.taxRateBp,
     receiptHeader: row.receiptHeader,
     receiptFooter: row.receiptFooter,
@@ -230,6 +233,8 @@ export interface UpdateBranchInput {
   readonly loyaltyMaxRedeemBp?: number;
   /** What one point is worth when spent, in minor units. */
   readonly loyaltyPointValueMinor?: number;
+  /** Whether handing an order over requires scanning its receipt. */
+  readonly deliveryScanRequired?: boolean;
 }
 
 export async function updateBranchSettings(db: Database, input: UpdateBranchInput): Promise<BranchView> {
@@ -282,6 +287,9 @@ export async function updateBranchSettings(db: Database, input: UpdateBranchInpu
     if (changes.receiptFooter !== undefined) patch.receiptFooter = changes.receiptFooter;
     if (changes.isActive !== undefined) patch.isActive = changes.isActive;
     if (changes.serviceMode !== undefined) patch.serviceMode = changes.serviceMode;
+    if (changes.deliveryScanRequired !== undefined) {
+      patch.deliveryScanRequired = changes.deliveryScanRequired;
+    }
     if (changes.loyaltyPointsPerUnit !== undefined) {
       patch.loyaltyPointsPerUnit = changes.loyaltyPointsPerUnit;
     }

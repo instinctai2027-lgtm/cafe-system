@@ -3,7 +3,7 @@ import { isSettled } from '@/server/services/settled';
 import type { Db } from '@/db';
 import { orderItems, orders, payments } from '@/db/schema';
 import type { ModifierSnapshot, OrderSource, OrderStatus, ServiceType, Station, OrderItemStatus } from '@/lib/orders/types';
-import type { Order, OrderItem, Payment } from '@/db/schema';
+import type { Order, OrderItem } from '@/db/schema';
 
 /**
  * The shape the API returns for an order. Built from stored rows only: the
@@ -44,10 +44,21 @@ export interface OrderView {
   readonly serviceChargeMinor: number;
   readonly totalMinor: number;
   readonly paidMinor: number;
+  /**
+   * What is still owed on a bill that has already been rung up.
+   *
+   * An edit that adds an item to a paid bill keeps the order PAID - the sale
+   * happened - and the difference sits here until the till collects it, instead
+   * of the order dropping out of the day's takings while it waits.
+   */
+  readonly dueMinor: number;
   readonly notes: string | null;
   readonly customerName: string | null;
   readonly createdByUserId: string | null;
   readonly version: number;
+  /** Set once the order has been edited at the till; the receipt marks it. */
+  readonly editedAt: string | null;
+  readonly editCount: number;
   readonly placedAt: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -75,10 +86,13 @@ export function toOrderView(
     serviceChargeMinor: order.serviceChargeMinor,
     totalMinor: order.totalMinor,
     paidMinor,
+    dueMinor: Math.max(0, order.totalMinor - paidMinor),
     notes: order.notes,
     customerName: order.customerName,
     createdByUserId: order.createdByUserId,
     version: order.version,
+    editedAt: order.editedAt ? order.editedAt.toISOString() : null,
+    editCount: order.editCount,
     placedAt: order.placedAt ? order.placedAt.toISOString() : null,
     createdAt: order.createdAt.toISOString(),
     updatedAt: order.updatedAt.toISOString(),

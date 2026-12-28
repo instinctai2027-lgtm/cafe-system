@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { SEED } from '@/db/seed-data';
+import { SEED, DEMO_MANAGER_PIN } from '@/db/seed-data';
 import { createStaffOrder } from '@/server/services/create-order';
 import { transitionOrder } from '@/server/services/transition-order';
 import { recordPayment } from '@/server/services/payments';
@@ -96,7 +96,7 @@ describe('order state machine', () => {
     const cancelled = await transitionOrder(db(), {
       actor: waiter,
       orderId,
-      input: { to: 'CANCELLED', managerPin: '2468', reason: 'Customer left' },
+      input: { to: 'CANCELLED', managerPin: DEMO_MANAGER_PIN, reason: 'Customer left' },
     });
     expect(cancelled.order.status).toBe('CANCELLED');
     expect(cancelled.order.items[0]?.status).toBe('CANCELLED');

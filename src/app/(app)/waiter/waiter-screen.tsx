@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { OrderComposer, type ComposerCategory, type ComposerTable, type SubmitPayload } from '@/components/order-composer';
 import { useOutbox } from '@/components/use-outbox';
+import { ReadyOrdersAlert } from '@/components/ready-orders-alert';
 import { useI18n } from '@/lib/i18n/client';
 
 interface WaiterScreenProps {
@@ -75,6 +76,8 @@ export function WaiterScreen({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {/* An order that is ready is work for the floor: it is announced. */}
+          <ReadyOrdersAlert branchId={branchId} />
           {outbox.pending > 0 ? (
             <button
               type="button"

@@ -25,6 +25,7 @@ import type { MessagingSettingsView } from '@/server/messaging/channel';
 const REASON_KEYS: Record<string, Parameters<typeof translate>[1]> = {
   whatsapp_not_configured: 'messaging.reason.notConfigured',
   whatsapp_incomplete: 'messaging.reason.incomplete',
+  whatsapp_key_unreadable: 'messaging.reason.keyUnreadable',
   dry_run: 'messaging.reason.dryRun',
   evolution_timeout: 'messaging.reason.timeout',
   evolution_unreachable: 'messaging.reason.unreachable',
@@ -118,6 +119,9 @@ export function MessagingSettings({ locale, settings }: { locale: Locale; settin
         <label className="flex flex-col gap-1 text-xs">
           <span className="text-neutral-500">
             {settings.evolutionApiKeySet ? t('messaging.apiKeySet') : t('messaging.apiKey')}
+            {settings.evolutionApiKeySet && !settings.evolutionApiKeyProtected ? (
+              <span className="ms-1 text-amber-700">{t('messaging.apiKeyPlain')}</span>
+            ) : null}
           </span>
           <input
             value={form.evolutionApiKey}

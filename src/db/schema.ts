@@ -262,6 +262,14 @@ export const branches = pgTable(
      * is the mode the app was built around, not the new one.
      */
     serviceMode: serviceModeEnum('service_mode').notNull().default('WAITER_SERVICE'),
+    /**
+     * Whether handing an order over needs its receipt scanned.
+     *
+     * On, the till cannot mark an order delivered by hand: the scan of the
+     * receipt is what proves the customer has it. Off, ordinary manual delivery
+     * works again - a branch with no scanner is not stuck.
+     */
+    deliveryScanRequired: boolean('delivery_scan_required').notNull().default(true),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -646,6 +654,41 @@ export const productModifierGroups = pgTable(
       columns: [t.tenantId, t.groupId],
       foreignColumns: [modifierGroups.tenantId, modifierGroups.id],
     }).onDelete('cascade'),
+  ],
+);
+
+/**
+ * What one option costs on one product.
+ *
+ * The option carries a default price, because "extra shot" is usually the same
+ * everywhere. A product that uses the group can price the option for itself - a
+ * large latte adds more than a large filter coffee - and the bill, the snapshot
+ * on the line and the printed receipt all use that price.
+ */
+export const productModifierPrices = pgTable(
+  'product_modifier_prices',
+  {
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    productId: uuid('product_id').notNull(),
+    modifierId: uuid('modifier_id').notNull(),
+    priceDeltaMinor: integer('price_delta_minor').notNull().default(0),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.tenantId, t.productId, t.modifierId] }),
+    foreignKey({
+      name: 'pmp_product_fk',
+      columns: [t.tenantId, t.productId],
+      foreignColumns: [products.tenantId, products.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'pmp_modifier_fk',
+      columns: [t.tenantId, t.modifierId],
+      foreignColumns: [modifiers.tenantId, modifiers.id],
+    }).onDelete('cascade'),
+    index('pmp_modifier_idx').on(t.tenantId, t.modifierId),
   ],
 );
 
@@ -1253,6 +1296,9 @@ export const orders = pgTable(
     createdByUserId: uuid('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
     /** Optimistic concurrency for status transitions. */
     version: integer('version').notNull().default(1),
+    /** When the order was last edited from the till, and how many times. */
+    editedAt: timestamp('edited_at', { withTimezone: true }),
+    editCount: integer('edit_count').notNull().default(0),
     placedAt: timestamp('placed_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

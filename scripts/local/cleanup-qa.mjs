@@ -1,0 +1,10 @@
+import pg from 'pg';
+const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+await db.connect();
+const products = await db.query(`delete from products where name like 'QA UI%' returning name`);
+console.log('deleted products:', products.rowCount);
+const sections = await db.query(`delete from categories where name like 'قسم %' or name like 'QA%' returning name`);
+console.log('deleted sections:', sections.rowCount, JSON.stringify(sections.rows.map((r) => r.name)));
+const customers = await db.query(`delete from customers where name in ('QA Customer','QA Cycle','QA Shift','QA Z','QA Picker') returning name`);
+console.log('deleted customers:', customers.rowCount);
+await db.end();

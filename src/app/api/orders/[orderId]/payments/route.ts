@@ -1,8 +1,11 @@
+import { after } from 'next/server';
+
 import { getDb } from '@/db';
 import { requireActorFromRequest } from '@/server/auth/actor';
 import { recordPayment } from '@/server/services/payments';
 import { clientMeta, jsonOk, parseBody, readJson, requireIdempotencyKey, route } from '@/server/http/api';
 import { recordPaymentSchema } from '@/server/validation/payments';
+import { dispatchOutbox } from '@/server/services/webhook-dispatch';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -21,6 +24,14 @@ export const POST = route(async (request: Request, context: { params: Promise<{ 
     input,
     idempotencyKey,
     meta: clientMeta(request),
+  });
+
+  after(async () => {
+    try {
+      await dispatchOutbox(getDb());
+    } catch {
+      /* the outbox row stays PENDING; the next drain retries it */
+    }
   });
 
   return jsonOk({ payment: result.payment, order: result.order, fullyPaid: result.fullyPaid }, { status: 201 });

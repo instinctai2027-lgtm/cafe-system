@@ -1,8 +1,11 @@
+import { after } from 'next/server';
+
 import { getDb } from '@/db';
 import { requireActorFromRequest } from '@/server/auth/actor';
 import { updateItemStatus } from '@/server/services/order-items';
 import { clientMeta, jsonOk, parseBody, readJson, route } from '@/server/http/api';
 import { updateItemStatusSchema } from '@/server/validation/orders';
+import { dispatchOutbox } from '@/server/services/webhook-dispatch';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -20,6 +23,14 @@ export const POST = route(
       status: input.status,
       meta: clientMeta(request),
     });
-    return jsonOk({ order: result.order });
+    after(async () => {
+    try {
+      await dispatchOutbox(getDb());
+    } catch {
+      /* the outbox row stays PENDING; the next drain retries it */
+    }
+  });
+
+  return jsonOk({ order: result.order });
   },
 );

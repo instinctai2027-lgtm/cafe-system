@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { getDb } from '@/db';
 import { CUSTOMER_COOKIE, resolveCustomerSession } from '@/server/services/customer-auth';
 import { createWebsiteOrder } from '@/server/services/create-order';
+import { checkoutCustomerOrder } from '@/server/services/customer-checkout';
 import { createWebsiteOrderSchema } from '@/server/validation/orders';
 import {
   clientMeta,
@@ -47,15 +48,33 @@ export const POST = route(async (request: Request) => {
     meta: clientMeta(request),
   });
 
+  // Money, points and codes are settled after the order exists, so a retry of the
+  // same request finds the order it already made and does not pay twice.
+  const checkout = result.replayed
+    ? null
+    : await checkoutCustomerOrder(db, {
+        tenantId: session.tenantId,
+        customerId: session.customerId,
+        orderId: result.order.id,
+        paymentMethod: input.paymentMethod,
+        discountCode: input.discountCode ?? null,
+        pointsToRedeem: input.pointsToRedeem ?? null,
+      });
+
   return jsonOk(
     {
       order: {
         id: result.order.id,
         orderNumber: result.order.orderNumber,
-        status: result.order.status,
-        totalMinor: result.order.totalMinor,
+        status: checkout?.order.status ?? result.order.status,
+        totalMinor: checkout?.order.totalMinor ?? result.order.totalMinor,
+        paidMinor: checkout?.paidMinor ?? 0,
+        dueMinor: checkout?.dueMinor ?? result.order.totalMinor,
+        discountMinor: checkout?.discountMinor ?? result.order.discountMinor,
+        pointsUsed: checkout?.pointsUsed ?? 0,
+        settled: checkout?.settled ?? false,
         currency: result.order.currency,
-        paymentMethod: 'CASH',
+        paymentMethod: input.paymentMethod,
         items: result.order.items.map((item) => ({
           productName: item.productName,
           quantity: item.quantity,

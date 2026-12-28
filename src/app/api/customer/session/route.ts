@@ -18,6 +18,8 @@ const schema = z
     branchId: z.string().uuid(),
     phone: z.string().trim().min(6).max(20),
     code: z.string().trim().regex(/^\d{6}$/),
+    /** Sent on the second call for a phone that has no account yet. */
+    name: z.string().trim().min(2).max(120).optional(),
   })
   .strict();
 
@@ -33,6 +35,7 @@ export const POST = route(async (request: Request) => {
     tenantId: branch.tenantId,
     phone: input.phone,
     code: input.code,
+    name: input.name ?? null,
     ip: clientIp(request),
     userAgent: request.headers.get('user-agent'),
   });

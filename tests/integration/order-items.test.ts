@@ -39,8 +39,11 @@ describe('item-level preparation', () => {
     const ready = await updateItemStatus(db(), { actor: barista, orderId, itemId, status: 'READY' });
     expect(ready.order.status).toBe('READY');
 
-    const served = await updateItemStatus(db(), { actor: barista, orderId, itemId, status: 'SERVED' });
-    expect(served.order.status).toBe('SERVED');
+    // Delivery is one act for the whole order: a station cannot hand a single
+    // line over, and the order only reaches SERVED when the waiter does.
+    await expect(
+      updateItemStatus(db(), { actor: barista, orderId, itemId, status: 'SERVED' }),
+    ).rejects.toThrow(/handed over once/);
   });
 
   it('does not mark a multi-station order ready while another station is still working', async () => {
@@ -81,7 +84,9 @@ describe('item-level preparation', () => {
       input: {
         branchId: SEED.branchMaadi,
         source: 'WAITER',
-        serviceType: 'TAKEAWAY',
+        // Dine-in on purpose: handing a takeaway order over now needs its receipt
+        // scanned at the branch, and this test is about item preparation.
+        serviceType: 'DINE_IN',
         status: 'SUBMITTED',
         items: [{ productId: SEED.products.water, quantity: 1, modifierIds: [] }],
       },

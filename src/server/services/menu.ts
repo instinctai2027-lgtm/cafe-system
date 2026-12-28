@@ -7,6 +7,7 @@ import {
   modifierGroups,
   modifiers,
   productModifierGroups,
+  productModifierPrices,
   products,
 } from '@/db/schema';
 import type { Station } from '@/lib/orders/types';
@@ -174,6 +175,23 @@ async function loadBranchMenu(
     groupsByProduct.set(link.productId, list);
   }
 
+  // An item may price an option differently from the group default; the till has
+  // to show the price it will actually charge.
+  const priceRows = await db
+    .select({
+      productId: productModifierPrices.productId,
+      modifierId: productModifierPrices.modifierId,
+      priceDeltaMinor: productModifierPrices.priceDeltaMinor,
+    })
+    .from(productModifierPrices)
+    .where(eq(productModifierPrices.tenantId, params.tenantId));
+  const priceByProduct = new Map<string, Map<string, number>>();
+  for (const row of priceRows) {
+    const list = priceByProduct.get(row.productId) ?? new Map<string, number>();
+    list.set(row.modifierId, row.priceDeltaMinor);
+    priceByProduct.set(row.productId, list);
+  }
+
   const productsByCategory = new Map<string, MenuProductView[]>();
   for (const row of productRows) {
     const is86 = row.override86 ?? false;
@@ -188,7 +206,17 @@ async function loadBranchMenu(
       is86,
       station: row.station,
       imageUrl: row.imageUrl,
-      modifierGroups: groupsByProduct.get(row.id) ?? [],
+      modifierGroups: (groupsByProduct.get(row.id) ?? []).map((group) => {
+        const own = priceByProduct.get(row.id);
+        if (!own) return group;
+        return {
+          ...group,
+          modifiers: group.modifiers.map((modifier) => ({
+            ...modifier,
+            priceDeltaMinor: own.get(modifier.id) ?? modifier.priceDeltaMinor,
+          })),
+        };
+      }),
     };
     const list = productsByCategory.get(row.categoryId) ?? [];
     list.push(view);

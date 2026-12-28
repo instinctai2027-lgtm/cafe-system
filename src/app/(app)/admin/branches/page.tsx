@@ -34,7 +34,7 @@ export default async function BranchesPage() {
     .where(and(eq(branchesTable.tenantId, tenantId)))
     .orderBy(branchesTable.name);
 
-  const tablesByBranch = new Map<string, { id: string; tableNumber: string; floor: string; zone: string | null; capacity: number }[]>();
+  const tablesByBranch = new Map<string, { id: string; tableNumber: string; floor: string; zone: string | null; capacity: number; status: string }[]>();
   for (const branch of rows) {
     tablesByBranch.set(branch.id, await listTables(db, { tenantId, branchId: branch.id }));
   }
@@ -88,6 +88,7 @@ export default async function BranchesPage() {
                   timezone: branch.timezone,
                   serviceChargeBp: branch.serviceChargeBp,
                   serviceMode: branch.serviceMode,
+                  deliveryScanRequired: branch.deliveryScanRequired,
                   taxRateBp: branch.taxRateBp,
                   address: branch.address,
                   phone: branch.phone,

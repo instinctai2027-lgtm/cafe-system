@@ -1,0 +1,10 @@
+import { Client } from 'pg';
+import { readFileSync, writeFileSync } from 'node:fs';
+const c = new Client({ connectionString: process.env.DATABASE_URL });
+await c.connect();
+const r = await c.query(`select id from customers where tenant_id = '00000000-0000-4000-8000-000000000001' limit 1`);
+const file = JSON.parse(readFileSync('/tmp/qa-ids.json','utf8'));
+file.customerId = r.rows[0]?.id ?? null;
+writeFileSync('/tmp/qa-ids.json', JSON.stringify(file, null, 2));
+console.log('customer', file.customerId);
+await c.end();

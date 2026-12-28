@@ -1,6 +1,6 @@
 import { getDb } from '@/db';
 import { requireActorFromRequest } from '@/server/auth/actor';
-import { updateTable } from '@/server/services/tables';
+import { deleteTable, updateTable } from '@/server/services/tables';
 import { jsonOk, parseBody, readJson, route } from '@/server/http/api';
 import { z } from 'zod';
 
@@ -24,4 +24,12 @@ export const PATCH = route(async (request: Request, context: { params: Promise<{
   const db = getDb();
   const actor = await requireActorFromRequest(db, request);
   return jsonOk(await updateTable(db, { actor, tableId, ...input }));
+});
+
+/** Removes a table: refused while it is occupied or has an unpaid order. */
+export const DELETE = route(async (request: Request, context: { params: Promise<{ tableId: string }> }) => {
+  const { tableId } = await context.params;
+  const db = getDb();
+  const actor = await requireActorFromRequest(db, request);
+  return jsonOk(await deleteTable(db, { actor, tableId }));
 });

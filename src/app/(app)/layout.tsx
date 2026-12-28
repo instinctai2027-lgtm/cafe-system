@@ -11,6 +11,7 @@ import { translate } from '@/lib/i18n/dictionary';
 import { roleLabel } from '@/lib/i18n/roles';
 import { HealthBanner } from '@/components/health-banner';
 import { ManagerCalls } from '@/components/manager-calls';
+import { LocalTime } from '@/components/local-time';
 import { AppNav, type NavGroup } from '@/components/app-nav';
 import { AppRail } from '@/components/app-rail';
 import { countOpenCalls } from '@/server/services/manager-calls';
@@ -117,10 +118,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </main>
       <footer className="border-t border-neutral-200 px-4 py-3 text-xs text-neutral-400">
         {permissionCount} {translate(locale, 'common.permissions')} · {translate(locale, 'common.sessionExpires')}{' '}
-        {actor.expiresAt.toLocaleTimeString(locale === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', {
-          hour: '2-digit',
-          minute: '2-digit',
-        })}
+        <LocalTime value={actor.expiresAt.toISOString()} locale={locale} />
       </footer>
       </div>
     </div>

@@ -94,7 +94,6 @@ describe('branch admin services', () => {
   });
 
   it('lists the inventory with a low-stock flag', async () => {
-    const manager = await actorFor('manager.maadi@demo.local');
     const items = await listInventory(db(), { tenantId: SEED.org, branchId: SEED.branchMaadi });
     expect(items.length).toBeGreaterThan(5);
     expect(items.every((item) => typeof item.isLow === 'boolean')).toBe(true);

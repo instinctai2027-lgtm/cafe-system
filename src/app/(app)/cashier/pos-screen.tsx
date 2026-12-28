@@ -5,8 +5,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
-import { OrderComposer, type ComposerCategory, type SubmitPayload } from '@/components/order-composer';
+import { OrderComposer, type ComposerCategory, type ComposerGroup, type SubmitPayload } from '@/components/order-composer';
+import type { OrderView } from '@/server/services/order-view';
 import { FullscreenToggle } from '@/components/fullscreen-toggle';
+import { OrderAlerts } from '@/components/order-alerts';
 import { apiFetch } from '@/lib/ui/api';
 import { useI18n } from '@/lib/i18n/client';
 import { errorMessage } from '@/lib/ui/error-message';
@@ -83,13 +85,21 @@ export function PosScreen({
   pointValueMinor: number;
   maxRedeemBp: number;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const router = useRouter();
   const [keys] = useState(createRequestKeys);
-  const [tab, setTab] = useState<'TILL' | 'ONLINE'>('TILL');
+  const [tab, setTab] = useState<'TILL' | 'OPEN' | 'ONLINE'>('TILL');
   const [customer, setCustomer] = useState<CustomerSummary | null>(null);
   const [method, setMethod] = useState<Method | null>(null);
   const [code, setCode] = useState('');
+  /**
+   * The code the till checked, and what it takes off. The server prices the sale
+   * again when it is sent; this is what the cashier and the customer are told
+   * before they pay, and the two are compared afterwards.
+   */
+  const [codePreview, setCodePreview] = useState<{ code: string; appliesMinor: number; label: string } | null>(null);
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const [codeBusy, setCodeBusy] = useState(false);
   const [usePoints, setUsePoints] = useState(false);
   // Wallet and InstaPay are the two methods where the customer sends the money
   // themselves, so the till shows them where to send it and waits for a tap that
@@ -109,6 +119,8 @@ export function PosScreen({
   const [countedCash, setCountedCash] = useState('');
   const [managerPin, setManagerPin] = useState('');
   const [zReport, setZReport] = useState<{ expectedCashMinor: number; countedCashMinor: number; varianceMinor: number } | null>(null);
+  // Kept for the drawer panel: the value is read there, the setter here.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const [cashSummary, setCashSummary] = useState<CashSummary | null>(null);
   const [movements, setMovements] = useState<CashMovement[]>([]);
   const [showDrawer, setShowDrawer] = useState(false);
@@ -131,6 +143,219 @@ export function PosScreen({
   // Bumped after a paid order so the customer field remounts empty and the next
   // person's number can be typed straight away.
   const [resetKey, setResetKey] = useState(0);
+  /**
+   * The orders that are already in the system and not settled yet.
+   *
+   * A customer adds a coffee after the order went to the bar; the cashier opens
+   * the order here, changes the quantities and saves. The order keeps its number.
+   */
+  const [openOrders, setOpenOrders] = useState<PosOrderLine[]>(initialOrders);
+  /**
+   * A paid order is still an order the customer can change ("one more coffee"),
+   * so the panel can also list what has already been paid. It is a separate
+   * filter rather than one long list, because a paid order is not work waiting.
+   */
+  const [orderFilter, setOrderFilter] = useState<'OPEN' | 'PAID'>('OPEN');
+  const [paidOrders, setPaidOrders] = useState<OrderView[] | null>(null);
+  /** The receipt in the cashier's hand: scanning it is what hands the order over. */
+  const [deliverCode, setDeliverCode] = useState('');
+  const [delivering, setDelivering] = useState(false);
+  const [openOrder, setOpenOrder] = useState<OrderView | null>(null);
+  const [openOrderId, setOpenOrderId] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [editQty, setEditQty] = useState<Record<string, number>>({});
+  /**
+   * Items the cashier adds while editing a bill.
+   *
+   * The edit screen used to change quantities only, so adding a coffee to a
+   * table's bill meant cancelling and re-ringing the whole order. A new line is
+   * sent with the rest, and the server prices the whole bill again.
+   */
+  const [editAdd, setEditAdd] = useState<
+    { productId: string; name: string; quantity: number; modifierIds: string[]; groups: ComposerGroup[] }[]
+  >([]);
+  const [editPick, setEditPick] = useState<{ productId: string; modifierIds: string[] }>({
+    productId: '',
+    modifierIds: [],
+  });
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  /** The reason a code was refused, in the cashier's language. */
+  function codeRefusal(caught: unknown): string {
+    const field = (caught as { details?: { field?: string }[] }).details?.[0]?.field;
+    const keys: Record<string, Parameters<typeof t>[0]> = {
+      DISCOUNT_NOT_FOUND: 'cashier.codeNotFound',
+      DISCOUNT_EXPIRED: 'cashier.codeExpired',
+      DISCOUNT_USED: 'cashier.codeUsed',
+      DISCOUNT_REVOKED: 'cashier.codeRevoked',
+      DISCOUNT_BRANCH: 'cashier.codeOtherBranch',
+    };
+    const key = field ? keys[field] : undefined;
+    return key ? t(key) : errorMessage(caught, t, 'error.unknown');
+  }
+
+  async function applyCode(): Promise<void> {
+    const wanted = code.trim().toUpperCase();
+    if (!wanted) return;
+    setCodeBusy(true);
+    setCodeError(null);
+    try {
+      const data = await apiFetch<{ preview: { code: string; appliesMinor: number | null; label: string } }>(
+        '/api/discount-codes/lookup',
+        { method: 'POST', body: JSON.stringify({ code: wanted, subtotalMinor: draft.subtotalMinor }) },
+      );
+      setCodePreview({
+        code: data.preview.code,
+        appliesMinor: data.preview.appliesMinor ?? 0,
+        label: data.preview.label,
+      });
+      setCode(data.preview.code);
+    } catch (caught) {
+      setCodePreview(null);
+      setCodeError(codeRefusal(caught));
+    } finally {
+      setCodeBusy(false);
+    }
+  }
+
+  // What the customer is about to pay: the discount the till checked, then the
+  // points, capped the same way the server caps them.
+  const previewDiscountMinor = codePreview?.appliesMinor ?? 0;
+  const afterDiscountMinor = Math.max(0, draft.totalMinor - previewDiscountMinor);
+  const wantedPoints = usePoints ? Math.max(0, Number(pointsInput) || 0) : 0;
+  const pointsCapMinor = Math.floor((afterDiscountMinor * maxRedeemBp) / 10_000);
+  const previewPointsMinor =
+    pointValueMinor > 0 ? Math.min(wantedPoints * pointValueMinor, pointsCapMinor, afterDiscountMinor) : 0;
+  const duePreviewMinor = Math.max(0, afterDiscountMinor - previewPointsMinor);
+
+  async function loadPaidOrders() {
+    setOrderFilter('PAID');
+    setPaidOrders(null);
+    try {
+      const data = await apiFetch<{ orders: OrderView[] }>(
+        `/api/orders?branchId=${branchId}&status=PAID&limit=20`,
+      );
+      setPaidOrders(data.orders);
+    } catch (caught) {
+      setPaidOrders([]);
+      setNotice({ tone: 'error', text: errorMessage(caught, t, 'error.unknown') });
+    }
+  }
+
+  async function deliverByScan() {
+    const code = deliverCode.trim();
+    if (!code) return;
+    setDelivering(true);
+    setNotice(null);
+    try {
+      const data = await apiFetch<{ order: OrderView; via: 'number' | 'token' }>(
+        '/api/orders/scan-deliver',
+        { method: 'POST', body: JSON.stringify({ branchId, code }) },
+      );
+      setNotice({
+        tone: 'ok',
+        text: t('cashier.delivered', { number: String(data.order.orderNumber) }),
+      });
+      setDeliverCode('');
+      setOpenOrders((current) => current.filter((order) => order.id !== data.order.id));
+      if (openOrder?.id === data.order.id) setOpenOrder(data.order);
+      router.refresh();
+    } catch (caught) {
+      setNotice({ tone: 'error', text: errorMessage(caught, t, 'cashier.deliverFailed') });
+    } finally {
+      setDelivering(false);
+    }
+  }
+
+  async function pickOrder(orderId: string) {
+    setOpenOrderId(orderId);
+    setEditing(false);
+    setEditQty({});
+    try {
+      const data = await apiFetch<{ order: OrderView }>(`/api/orders/${orderId}`);
+      setOpenOrder(data.order);
+    } catch (caught) {
+      setNotice({ tone: 'error', text: errorMessage(caught, t, 'error.unknown') });
+    }
+  }
+
+  /**
+   * The orders register links here with an order: open it straight away, so
+   * "Edit" on that screen lands on the bill and not on an empty till.
+   */
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get('order');
+    if (!wanted) return;
+    // The bill lives on the orders tab, so land there as well as opening it.
+    setTab('OPEN');
+    void pickOrder(wanted);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function saveEdit() {
+    if (!openOrder) return;
+    const items = openOrder.items
+      .map((item) => ({ item, quantity: editQty[item.id] ?? item.quantity }))
+      .filter((entry) => entry.quantity > 0)
+      .map((entry) => ({
+        productId: entry.item.productId,
+        quantity: entry.quantity,
+        modifierIds: entry.item.modifiers.map((modifier) => modifier.modifierId),
+        notes: entry.item.notes,
+      }));
+    for (const line of editAdd) {
+      if (line.quantity > 0) {
+        items.push({
+          productId: line.productId,
+          quantity: line.quantity,
+          modifierIds: line.modifierIds,
+          notes: null,
+        });
+      }
+    }
+    if (items.length === 0) {
+      setNotice({ tone: 'error', text: t('cashier.editNeedsLine') });
+      return;
+    }
+    setSavingEdit(true);
+    setNotice(null);
+    try {
+      const data = await apiFetch<{
+        order: OrderView;
+        refundedMinor: number;
+        balanceDueMinor: number;
+      }>(`/api/orders/${openOrder.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ items, version: openOrder.version }),
+      });
+      setOpenOrder(data.order);
+      setOpenOrders((current) =>
+        current.map((order) =>
+          order.id === data.order.id ? { ...order, totalMinor: data.order.totalMinor } : order,
+        ),
+      );
+      // The paid list keeps whole orders, so it takes the fresh one as it is.
+      setPaidOrders((current) =>
+        current ? current.map((order) => (order.id === data.order.id ? data.order : order)) : current,
+      );
+      setEditing(false);
+      setEditQty({});
+      setEditAdd([]);
+      setEditPick({ productId: '', modifierIds: [] });
+      const parts = [t('cashier.editSaved', { amount: formatMoney(data.order.totalMinor, currency) })];
+      if (data.refundedMinor > 0) {
+        parts.push(t('cashier.editRefunded', { amount: formatMoney(data.refundedMinor, currency) }));
+      }
+      if (data.balanceDueMinor > 0) {
+        parts.push(t('cashier.editDue', { amount: formatMoney(data.balanceDueMinor, currency) }));
+      }
+      setNotice({ tone: 'ok', text: parts.join(' · ') });
+    } catch (caught) {
+      setNotice({ tone: 'error', text: errorMessage(caught, t, 'cashier.editFailed') });
+    } finally {
+      setSavingEdit(false);
+    }
+  }
 
   // The drawer strip: what the till says should be in the drawer, and every
   // movement that got it there. A failed read must never block a sale.
@@ -354,6 +579,13 @@ export function PosScreen({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-xl font-semibold">{t('cashier.title')}</h1>
+          {/* The counter is told when an order is sent, not left to notice it. */}
+          <OrderAlerts
+            branchId={branchId}
+            screen="till"
+            orders={openOrders.map((order) => ({ id: order.id, orderNumber: order.orderNumber, status: order.status }))}
+            announce={['SUBMITTED']}
+          />
           <FullscreenToggle className="text-neutral-500" />
           <MyScreen />
           {branches.length > 1 ? (
@@ -384,6 +616,15 @@ export function PosScreen({
               }`}
             >
               {t('cashier.tabTill')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('OPEN')}
+              className={`rounded-md px-3 py-2 text-sm font-medium ${
+                tab === 'OPEN' ? 'bg-neutral-900 text-white' : 'text-neutral-600'
+              }`}
+            >
+              {t('cashier.tabOpen')} · {openOrders.length}
             </button>
             <button
               type="button"
@@ -635,9 +876,331 @@ export function PosScreen({
         </p>
       ) : null}
 
+      {tab === 'OPEN' ? (
+        <section className="grid gap-4 lg:grid-cols-[1fr_24rem]">
+          <div className="rounded-xl border border-neutral-200 bg-white">
+            <header className="flex items-center justify-between gap-2 border-b border-neutral-100 px-3 py-2">
+              <span className="text-sm font-semibold">{t('cashier.openOrdersTitle')}</span>
+              <span className="flex items-center gap-1">
+                <input
+                  value={deliverCode}
+                  onChange={(event) => setDeliverCode(event.target.value.slice(0, 120))}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter') return;
+                    event.preventDefault();
+                    void deliverByScan();
+                  }}
+                  disabled={delivering}
+                  dir="ltr"
+                  placeholder={t('cashier.scanToDeliver')}
+                  className="w-36 rounded border border-neutral-300 px-2 py-1 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => setOrderFilter('OPEN')}
+                  className={`rounded px-2 py-1 text-xs ${
+                    orderFilter === 'OPEN' ? 'bg-neutral-900 text-white' : 'border border-neutral-300'
+                  }`}
+                >
+                  {t('cashier.filterOpen')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void loadPaidOrders()}
+                  className={`rounded px-2 py-1 text-xs ${
+                    orderFilter === 'PAID' ? 'bg-neutral-900 text-white' : 'border border-neutral-300'
+                  }`}
+                >
+                  {t('cashier.filterPaid')}
+                </button>
+              </span>
+            </header>
+            <ul className="divide-y divide-neutral-100">
+              {orderFilter === 'OPEN' && openOrders.length === 0 ? (
+                <li className="px-3 py-8 text-center text-sm text-neutral-400">{t('cashier.nothingToSettle')}</li>
+              ) : null}
+              {orderFilter === 'PAID' && paidOrders !== null && paidOrders.length === 0 ? (
+                <li className="px-3 py-8 text-center text-sm text-neutral-400">{t('cashier.noPaidOrders')}</li>
+              ) : null}
+              {(orderFilter === 'OPEN' ? openOrders : (paidOrders ?? [])).map((order) => (
+                <li key={order.id}>
+                  <button
+                    type="button"
+                    onClick={() => void pickOrder(order.id)}
+                    className={`flex w-full items-center justify-between gap-3 px-3 py-2.5 text-start ${
+                      openOrderId === order.id ? 'bg-neutral-50' : ''
+                    }`}
+                  >
+                    <span className="text-sm font-medium">
+                      <bdi>#{order.orderNumber}</bdi>
+                    </span>
+                    <span className="text-sm font-semibold">{formatMoney(order.totalMinor, currency)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <aside className="flex flex-col gap-2 rounded-xl border border-neutral-200 bg-white p-3">
+            {!openOrder ? (
+              <p className="text-sm text-neutral-400">{t('cashier.pickOrder')}</p>
+            ) : (
+              <>
+                <div className="flex items-baseline justify-between">
+                  <h2 className="text-sm font-semibold">
+                    <bdi>#{openOrder.orderNumber}</bdi>
+                    {openOrder.editCount > 0 ? (
+                      <span className="ms-1 text-xs font-normal text-amber-700">({t('cashier.edited')})</span>
+                    ) : null}
+                  </h2>
+                  <span className="text-sm font-semibold">{formatMoney(openOrder.totalMinor, currency)}</span>
+                </div>
+                <ul className="flex flex-col gap-1">
+                  {openOrder.items.map((item) => (
+                    <li key={item.id} className="flex items-center justify-between gap-2 text-sm">
+                      <span className="truncate">
+                        {locale === 'ar' && item.productNameAr ? item.productNameAr : item.productName}
+                      </span>
+                      {editing ? (
+                        <span className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            aria-label="-"
+                            onClick={() =>
+                              setEditQty((current) => ({
+                                ...current,
+                                [item.id]: Math.max(0, (current[item.id] ?? item.quantity) - 1),
+                              }))
+                            }
+                            className="h-6 w-6 rounded border border-neutral-300"
+                          >
+                            −
+                          </button>
+                          <span className="w-6 text-center text-sm">{editQty[item.id] ?? item.quantity}</span>
+                          <button
+                            type="button"
+                            aria-label="+"
+                            onClick={() =>
+                              setEditQty((current) => ({
+                                ...current,
+                                [item.id]: Math.min(50, (current[item.id] ?? item.quantity) + 1),
+                              }))
+                            }
+                            className="h-6 w-6 rounded border border-neutral-300"
+                          >
+                            +
+                          </button>
+                        </span>
+                      ) : (
+                        <bdi>
+                          {item.quantity}× {formatMoney(item.lineTotalMinor, currency)}
+                        </bdi>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                {openOrder.status !== 'CANCELLED' && openOrder.status !== 'VOID' ? (
+                  editing ? (
+                    <div className="flex flex-col gap-2">
+                    <div className="flex flex-col gap-1.5 rounded-lg bg-neutral-50 p-2">
+                      <span className="text-xs text-neutral-600">{t('cashier.addItem')}</span>
+                      <div className="flex items-center gap-1">
+                        <select
+                          value={editPick.productId}
+                          onChange={(event) => {
+                            const productId = event.target.value;
+                            const product = categories
+                              .flatMap((category) => category.products)
+                              .find((entry) => entry.id === productId);
+                            const modifierIds = (product?.modifierGroups ?? []).flatMap((group) =>
+                              group.modifiers.filter((modifier) => modifier.isDefault).map((modifier) => modifier.id),
+                            );
+                            setEditPick({ productId, modifierIds });
+                          }}
+                          className="flex-1 rounded-md border border-neutral-300 px-2 py-1 text-xs"
+                        >
+                          <option value="">{t('cashier.pickProduct')}</option>
+                          {categories.map((category) => (
+                            <optgroup key={category.id} label={category.nameAr || category.name}>
+                              {category.products
+                                .filter((product) => product.isAvailable && !product.is86)
+                                .map((product) => (
+                                  <option key={product.id} value={product.id}>
+                                    {locale === 'ar' && product.nameAr ? product.nameAr : product.name} ·{' '}
+                                    {formatMoney(product.priceMinor, currency)}
+                                  </option>
+                                ))}
+                            </optgroup>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          disabled={!editPick.productId}
+                          onClick={() => {
+                            const product = categories
+                              .flatMap((category) => category.products)
+                              .find((entry) => entry.id === editPick.productId);
+                            if (!product) return;
+                            setEditAdd((current) => [
+                              ...current,
+                              {
+                                productId: product.id,
+                                name: locale === 'ar' && product.nameAr ? product.nameAr : product.name,
+                                quantity: 1,
+                                modifierIds: editPick.modifierIds,
+                                groups: product.modifierGroups,
+                              },
+                            ]);
+                            setEditPick({ productId: '', modifierIds: [] });
+                          }}
+                          className="rounded-md border border-neutral-300 px-2 py-1 text-xs"
+                        >
+                          {t('common.add')}
+                        </button>
+                      </div>
+                      {(() => {
+                        const product = categories
+                          .flatMap((category) => category.products)
+                          .find((entry) => entry.id === editPick.productId);
+                        if (!product || product.modifierGroups.length === 0) return null;
+                        return (
+                          <div className="flex flex-col gap-1">
+                            {product.modifierGroups.map((group) => (
+                              <div key={group.id} className="flex flex-wrap items-center gap-2">
+                                <span className="text-[11px] text-neutral-500">{group.name}</span>
+                                {group.modifiers.map((modifier) => {
+                                  const checked = editPick.modifierIds.includes(modifier.id);
+                                  return (
+                                    <label key={modifier.id} className="flex items-center gap-1 text-[11px]">
+                                      <input
+                                        type={group.maxSelect === 1 ? 'radio' : 'checkbox'}
+                                        name={`add-${group.id}`}
+                                        checked={checked}
+                                        onChange={() =>
+                                          setEditPick((current) => ({
+                                            ...current,
+                                            modifierIds:
+                                              group.maxSelect === 1
+                                                ? [
+                                                    ...current.modifierIds.filter(
+                                                      (id) => !group.modifiers.some((entry) => entry.id === id),
+                                                    ),
+                                                    modifier.id,
+                                                  ]
+                                                : checked
+                                                  ? current.modifierIds.filter((id) => id !== modifier.id)
+                                                  : [...current.modifierIds, modifier.id],
+                                          }))
+                                        }
+                                      />
+                                      <span>
+                                        {modifier.name}
+                                        {modifier.priceDeltaMinor !== 0
+                                          ? ` +${formatMoney(modifier.priceDeltaMinor, currency)}`
+                                          : ''}
+                                      </span>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                            ))}
+                          </div>
+                        );
+                      })()}
+                      {editAdd.map((line, index) => (
+                        <div key={`${line.productId}-${index}`} className="flex items-center justify-between gap-2 text-xs">
+                          <span>
+                            {line.quantity}× {line.name}
+                          </span>
+                          <span className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              aria-label="-"
+                              onClick={() =>
+                                setEditAdd((current) =>
+                                  current.map((entry, position) =>
+                                    position === index ? { ...entry, quantity: Math.max(0, entry.quantity - 1) } : entry,
+                                  ),
+                                )
+                              }
+                              className="h-6 w-6 rounded border border-neutral-300"
+                            >
+                              −
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="+"
+                              onClick={() =>
+                                setEditAdd((current) =>
+                                  current.map((entry, position) =>
+                                    position === index ? { ...entry, quantity: Math.min(50, entry.quantity + 1) } : entry,
+                                  ),
+                                )
+                              }
+                              className="h-6 w-6 rounded border border-neutral-300"
+                            >
+                              +
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditAdd((current) => current.filter((_, position) => position !== index))}
+                              className="px-1 text-red-500"
+                            >
+                              ×
+                            </button>
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void saveEdit()}
+                        disabled={savingEdit}
+                        className="rounded bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50"
+                      >
+                        {t('cashier.saveEdit')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditing(false);
+                          setEditQty({});
+                          setEditAdd([]);
+                          setEditPick({ productId: '', modifierIds: [] });
+                        }}
+                        className="text-sm underline"
+                      >
+                        {t('common.cancel')}
+                      </button>
+                    </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const quantities: Record<string, number> = {};
+                        for (const item of openOrder.items) quantities[item.id] = item.quantity;
+                        setEditQty(quantities);
+                        setEditing(true);
+                      }}
+                      className="self-start rounded border border-neutral-300 px-3 py-1.5 text-sm"
+                    >
+                      {t('cashier.editItems')}
+                    </button>
+                  )
+                ) : (
+                  <p className="text-xs text-neutral-500">{t('cashier.editLocked')}</p>
+                )}
+              </>
+            )}
+          </aside>
+        </section>
+      ) : null}
+
       {tab === 'ONLINE' ? (
         <OnlineOrders orders={onlineOrders} currency={currency} />
-      ) : (
+      ) : tab === 'TILL' ? (
         <OrderComposer
           categories={categories}
           currency={currency}
@@ -678,16 +1241,60 @@ export function PosScreen({
                 </div>
               </div>
 
-              <label className="flex flex-col gap-1 text-xs">
+              <div className="flex flex-col gap-1 text-xs">
                 <span className="text-neutral-500">{t('cashier.discountCode')}</span>
-                <input
-                  className="rounded-md border border-neutral-300 px-2 py-2 text-sm"
-                  value={code}
-                  onChange={(event) => setCode(event.target.value)}
-                  placeholder={canDiscount ? t('cashier.discountHint') : t('cashier.discountLocked')}
-                  disabled={!canDiscount}
-                />
-              </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    className="flex-1 rounded-md border border-neutral-300 px-2 py-2 text-sm uppercase"
+                    value={code}
+                    onChange={(event) => {
+                      setCode(event.target.value.toUpperCase());
+                      // Typing over a checked code clears it: the total follows the
+                      // code on the screen, never the one that was there before.
+                      setCodePreview(null);
+                      setCodeError(null);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key !== 'Enter') return;
+                      event.preventDefault();
+                      void applyCode();
+                    }}
+                    placeholder={canDiscount ? t('cashier.discountHint') : t('cashier.discountLocked')}
+                    disabled={!canDiscount || codeBusy}
+                  />
+                  {codePreview ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCodePreview(null);
+                        setCode('');
+                        setCodeError(null);
+                      }}
+                      className="rounded-md border border-neutral-300 px-2 py-2 text-xs"
+                    >
+                      {t('cashier.codeRemove')}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!canDiscount || codeBusy || !code.trim()}
+                      onClick={() => void applyCode()}
+                      className="rounded-md bg-neutral-900 px-3 py-2 text-xs font-medium text-white disabled:opacity-40"
+                    >
+                      {t('cashier.codeApply')}
+                    </button>
+                  )}
+                </div>
+                {codePreview ? (
+                  <p className="text-emerald-700">
+                    {t('cashier.codeOff', {
+                      code: codePreview.code,
+                      amount: formatMoney(codePreview.appliesMinor, currency),
+                    })}
+                  </p>
+                ) : null}
+                {codeError ? <p className="text-red-600">{codeError}</p> : null}
+              </div>
 
               {needsDetails ? (
                 <button
@@ -742,13 +1349,18 @@ export function PosScreen({
                 </p>
               ) : null}
 
-              <p className="text-xs text-neutral-500">
-                {t('cashier.due')} <bdi>{formatMoney(draft.totalMinor, currency)}</bdi>
+              {previewPointsMinor > 0 ? (
+                <p className="text-xs text-emerald-700">
+                  {t('cashier.pointsOff', { amount: formatMoney(previewPointsMinor, currency) })}
+                </p>
+              ) : null}
+              <p className="text-sm font-medium text-neutral-800 dark:text-neutral-100">
+                {t('cashier.due')} <bdi>{formatMoney(duePreviewMinor, currency)}</bdi>
               </p>
             </div>
           }
         />
-      )}
+      ) : null}
     </div>
   );
 }

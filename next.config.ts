@@ -12,8 +12,11 @@ const menuImageHosts = (process.env.MENU_IMAGE_HOSTS ?? '')
   .map((host) => host.trim())
   .filter(Boolean);
 
-const imgSrc = ["'self'", 'data:', 'blob:', ...menuImageHosts.map((host) => `https://${host}`)].join(' ');
-
+/**
+ * The Content-Security-Policy is set per request in `src/middleware.ts`, because
+ * it carries a nonce: a static header cannot name the nonce of the page being
+ * served, and `'unsafe-inline'` would make the policy decorative.
+ */
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
@@ -42,24 +45,6 @@ const nextConfig: NextConfig = {
           { key: 'X-Frame-Options', value: 'DENY' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
-          {
-            key: 'Content-Security-Policy',
-            value: [
-              "default-src 'self'",
-              // React's development build compiles components with eval, so the
-              // dev server needs it; the production bundle is served without it.
-              process.env.NODE_ENV === 'production'
-                ? "script-src 'self' 'unsafe-inline'"
-                : "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
-              "style-src 'self' 'unsafe-inline'",
-              `img-src ${imgSrc}`,
-              "font-src 'self' data:",
-              "connect-src 'self'",
-              "frame-ancestors 'none'",
-              "base-uri 'self'",
-              "form-action 'self'",
-            ].join('; '),
-          },
         ],
       },
     ];

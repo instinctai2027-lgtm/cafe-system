@@ -7,6 +7,7 @@ import {
   modifiers,
   organizations,
   productModifierGroups,
+  productModifierPrices,
   products,
 } from '@/db/schema';
 import { errors } from '@/server/errors';
@@ -63,6 +64,8 @@ export interface MenuContext {
   readonly products: Map<string, MenuProductContext>;
   readonly modifiers: Map<string, ModifierContext>;
   readonly groups: Map<string, ModifierGroupContext>;
+  /** `${productId}:${modifierId}` -> what this product charges for the option. */
+  readonly modifierPrices: Map<string, number>;
 }
 
 export async function loadMenuContext(
@@ -171,5 +174,17 @@ export async function loadMenuContext(
     });
   }
 
-  return { products: productMap, modifiers: modifierMap, groups: groupMap };
+  // An option can cost something different on each product that offers it; the
+  // option's own price stays the default for every product without an entry.
+  const priceRows = await db
+    .select()
+    .from(productModifierPrices)
+    .where(eq(productModifierPrices.tenantId, branch.tenantId));
+
+  const modifierPrices = new Map<string, number>();
+  for (const row of priceRows) {
+    modifierPrices.set(`${row.productId}:${row.modifierId}`, row.priceDeltaMinor);
+  }
+
+  return { products: productMap, modifiers: modifierMap, groups: groupMap, modifierPrices };
 }

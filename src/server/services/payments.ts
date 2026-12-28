@@ -490,3 +490,138 @@ export async function sumCompletedPayments(db: Db, tenantId: string, orderId: st
     .where(and(eq(payments.tenantId, tenantId), eq(payments.orderId, orderId), isSettled()));
   return rows[0]?.paid ?? 0;
 }
+
+/**
+ * Gives back the difference when an order is edited down after it was paid.
+ *
+ * No manager PIN: the customer is standing at the counter and the cashier is the
+ * one hearing "I don't want the second one". The refund is attached to the
+ * payments that actually took the money, newest first, so the shift report shows
+ * the money going back out and the drawer's expected cash drops by it. A wallet
+ * payment is credited back to the wallet rather than paid out in cash.
+ *
+ * A drawer that cannot cover the refund is not a reason to refuse the edit: the
+ * refund row is the record either way, and the shortage shows up as a drawer
+ * variance when the shift closes.
+ */
+export async function refundOrderDifference(
+  db: Db,
+  params: {
+    tenantId: string;
+    branchId: string;
+    orderId: string;
+    amountMinor: number;
+    actorUserId: string | null;
+    /** Unique per edit, so a retried edit cannot refund twice. */
+    idempotencyBase: string;
+  },
+): Promise<number> {
+  if (params.amountMinor <= 0) return 0;
+
+  const settled = await db
+    .select()
+    .from(payments)
+    .where(
+      and(
+        eq(payments.tenantId, params.tenantId),
+        eq(payments.orderId, params.orderId),
+        isNull(payments.refundOfPaymentId),
+        eq(payments.status, 'COMPLETED'),
+      ),
+    )
+    .orderBy(desc(payments.createdAt));
+
+  const refundedRows = await db
+    .select({
+      originalId: payments.refundOfPaymentId,
+      refunded: sql<number>`coalesce(sum(${payments.amountMinor}), 0)::int`,
+    })
+    .from(payments)
+    .where(
+      and(
+        eq(payments.tenantId, params.tenantId),
+        eq(payments.orderId, params.orderId),
+        eq(payments.status, 'COMPLETED'),
+      ),
+    )
+    .groupBy(payments.refundOfPaymentId);
+  const alreadyRefunded = new Map<string, number>();
+  for (const row of refundedRows) {
+    if (row.originalId) alreadyRefunded.set(row.originalId, row.refunded);
+  }
+
+  const shiftId = await refundShift(db, {
+    tenantId: params.tenantId,
+    branchId: params.branchId,
+    originalShiftId: settled[0]?.shiftId ?? null,
+    actorUserId: params.actorUserId ?? '',
+  });
+
+  let left = params.amountMinor;
+  let sequence = 0;
+  const now = new Date();
+
+  for (const original of settled) {
+    if (left <= 0) break;
+    const taken = original.amountMinor - (alreadyRefunded.get(original.id) ?? 0);
+    if (taken <= 0) continue;
+    const amount = Math.min(taken, left);
+    left -= amount;
+    sequence += 1;
+
+    if (original.method === 'WALLET') {
+      const orderRow = await db
+        .select({ customerId: orders.customerId, orderNumber: orders.orderNumber })
+        .from(orders)
+        .where(and(eq(orders.id, params.orderId), eq(orders.tenantId, params.tenantId)))
+        .limit(1);
+      const customerId = orderRow[0]?.customerId;
+      const walletRows = customerId
+        ? await db
+            .select({ id: wallets.id, balanceMinor: wallets.balanceMinor })
+            .from(wallets)
+            .where(and(eq(wallets.tenantId, params.tenantId), eq(wallets.customerId, customerId)))
+            .for('update')
+            .limit(1)
+        : [];
+      const wallet = walletRows[0];
+      if (wallet && customerId) {
+        const next = wallet.balanceMinor + amount;
+        await db.update(wallets).set({ balanceMinor: next, updatedAt: now }).where(eq(wallets.id, wallet.id));
+        await db.insert(walletTransactions).values({
+          tenantId: params.tenantId,
+          walletId: wallet.id,
+          customerId,
+          kind: 'REFUND',
+          amountMinor: amount,
+          balanceAfterMinor: next,
+          orderId: params.orderId,
+          note: `Order #${orderRow[0]?.orderNumber ?? ''} edited`,
+          createdByUserId: params.actorUserId,
+        });
+      }
+    }
+
+    await db.insert(payments).values({
+      tenantId: params.tenantId,
+      branchId: params.branchId,
+      orderId: params.orderId,
+      shiftId,
+      method: original.method,
+      status: 'COMPLETED',
+      amountMinor: amount,
+      idempotencyKey: `${params.idempotencyBase}:${sequence}`,
+      refundOfPaymentId: original.id,
+      createdByUserId: params.actorUserId,
+      createdAt: now,
+      completedAt: now,
+    });
+
+    const refundedTotal = (alreadyRefunded.get(original.id) ?? 0) + amount;
+    if (refundedTotal >= original.amountMinor) {
+      await db.update(payments).set({ status: 'REFUNDED' }).where(eq(payments.id, original.id));
+    }
+  }
+
+  return params.amountMinor - left;
+}

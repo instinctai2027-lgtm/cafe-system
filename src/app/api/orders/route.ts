@@ -1,6 +1,9 @@
+import { after } from 'next/server';
+
 import { getDb } from '@/db';
 import { requireActorFromRequest } from '@/server/auth/actor';
 import { createStaffOrder } from '@/server/services/create-order';
+import { dispatchOutbox } from '@/server/services/webhook-dispatch';
 import { listOrdersForActor } from '@/server/services/orders-read';
 import { clientMeta, jsonOk, parseBody, readJson, requireIdempotencyKey, route } from '@/server/http/api';
 import { createOrderSchema, listOrdersQuerySchema } from '@/server/validation/orders';
@@ -23,6 +26,17 @@ export const POST = route(async (request: Request) => {
     meta: clientMeta(request),
   });
 
+  // The event is already committed with the order. Handing it to the endpoints
+  // after the response keeps the till fast, and the startup drain covers a
+  // machine that is switched off before this runs.
+  after(async () => {
+    try {
+      await dispatchOutbox(getDb());
+    } catch {
+      /* the outbox row stays PENDING; the next drain retries it */
+    }
+  });
+
   return jsonOk(
     { order: result.order, replayed: result.replayed },
     { status: result.replayed ? 200 : 201 },
@@ -39,6 +53,7 @@ export const GET = route(async (request: Request) => {
     status: url.searchParams.get('status') ?? undefined,
     since: url.searchParams.get('since') ?? undefined,
     station: url.searchParams.get('station') ?? undefined,
+    readyToDeliver: url.searchParams.get('readyToDeliver') ?? undefined,
     limit: url.searchParams.get('limit') ?? undefined,
   });
 
@@ -49,6 +64,7 @@ export const GET = route(async (request: Request) => {
       statuses: query.status,
       since: query.since,
       station: query.station,
+      readyToDeliver: query.readyToDeliver,
       limit: query.limit,
     },
   });

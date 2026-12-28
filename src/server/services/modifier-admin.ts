@@ -1,6 +1,14 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { Database } from '@/db';
-import { inventoryItems, modifierGroups, modifiers, productModifierGroups, products, recipes } from '@/db/schema';
+import {
+  inventoryItems,
+  modifierGroups,
+  modifiers,
+  productModifierGroups,
+  productModifierPrices,
+  products,
+  recipes,
+} from '@/db/schema';
 import { assertCan, resolveTenantScope } from '@/server/auth/actor';
 import type { SessionActor } from '@/server/auth/session';
 import { errors } from '@/server/errors';
@@ -180,6 +188,32 @@ async function writeModifierStock(
   );
 }
 
+/**
+ * Keeps "required" and "how many at least" telling the same story.
+ *
+ * A required group with a minimum of zero is a contradiction - it says the
+ * customer must choose and that choosing nothing is fine - and the database
+ * refuses it. The screen's form can still send that pair (the box is ticked and
+ * the number left at zero), so the pair is settled here: a required group asks
+ * for at least one, and a group that asks for at least one is required.
+ */
+function normaliseSelection(params: {
+  isRequired?: boolean;
+  minSelect?: number;
+  maxSelect?: number;
+}): { isRequired: boolean; minSelect: number; maxSelect: number } {
+  const maxSelect = Math.max(1, Math.trunc(params.maxSelect ?? 1));
+  const wantedMin = Math.max(0, Math.trunc(params.minSelect ?? 0));
+  const isRequired = params.isRequired === true || wantedMin > 0;
+  const minSelect = isRequired ? Math.max(1, wantedMin) : wantedMin;
+  if (minSelect > maxSelect) {
+    throw errors.validation('The minimum cannot be larger than the maximum.', [
+      { field: 'minSelect', message: 'min > max' },
+    ]);
+  }
+  return { isRequired, minSelect, maxSelect };
+}
+
 export async function createGroup(
   db: Database,
   params: {
@@ -197,13 +231,12 @@ export async function createGroup(
   if (name.length < 2) {
     throw errors.validation('Give the group a name.', [{ field: 'name', message: 'Too short' }]);
   }
-  const minSelect = Math.max(0, params.minSelect ?? 0);
-  const maxSelect = Math.max(1, params.maxSelect ?? 1);
-  if (minSelect > maxSelect) {
-    throw errors.validation('The minimum cannot be larger than the maximum.', [
-      { field: 'minSelect', message: 'min > max' },
-    ]);
-  }
+  const selection = normaliseSelection({
+    isRequired: params.isRequired,
+    minSelect: params.minSelect,
+    maxSelect: params.maxSelect,
+  });
+  const { minSelect, maxSelect } = selection;
   const existing = await db
     .select({ id: modifierGroups.id })
     .from(modifierGroups)
@@ -217,7 +250,7 @@ export async function createGroup(
       tenantId,
       name,
       nameAr: params.nameAr?.trim() || null,
-      isRequired: params.isRequired ?? minSelect > 0,
+      isRequired: selection.isRequired,
       minSelect,
       maxSelect,
       sortOrder: 100,
@@ -260,20 +293,22 @@ export async function updateGroup(
   const group = current[0];
   if (!group) throw errors.notFound('That group is not here.');
 
-  const minSelect = params.minSelect ?? group.minSelect;
-  const maxSelect = params.maxSelect ?? group.maxSelect;
-  if (minSelect > maxSelect) {
-    throw errors.validation('The minimum cannot be larger than the maximum.', [
-      { field: 'minSelect', message: 'min > max' },
-    ]);
-  }
+  // A group is only "required" when the customer has to pick something, so the
+  // two fields are kept in step here rather than left to the database's check
+  // constraint to reject.
+  const selection = normaliseSelection({
+    isRequired: params.isRequired ?? group.isRequired,
+    minSelect: params.minSelect ?? group.minSelect,
+    maxSelect: params.maxSelect ?? group.maxSelect,
+  });
+  const { minSelect, maxSelect } = selection;
 
   await db
     .update(modifierGroups)
     .set({
       name: params.name?.trim() || group.name,
       nameAr: params.nameAr === undefined ? group.nameAr : params.nameAr?.trim() || null,
-      isRequired: params.isRequired ?? group.isRequired,
+      isRequired: selection.isRequired,
       minSelect,
       maxSelect,
       isActive: params.isActive ?? group.isActive,
@@ -298,6 +333,22 @@ export async function deleteGroup(
   if (!current[0]) throw errors.notFound('That group is not here.');
 
   return db.transaction(async (tx) => {
+    // A group an item still offers is not deleted: the item would be left asking
+    // a question with no answers, and a required one would refuse every order on
+    // that item. The screen takes it off the items first.
+    const linked = await tx
+      .select({ productId: productModifierGroups.productId })
+      .from(productModifierGroups)
+      .where(
+        and(eq(productModifierGroups.tenantId, tenantId), eq(productModifierGroups.groupId, params.groupId)),
+      );
+    if (linked.length > 0) {
+      throw errors.conflict(
+        `This group is still on ${linked.length} item(s). Take it off them first, then delete it.`,
+        [{ field: 'products', message: String(linked.length) }],
+      );
+    }
+
     const modifierRows = await tx
       .select({ id: modifiers.id })
       .from(modifiers)
@@ -475,6 +526,102 @@ export async function setProductGroups(
     }
   });
   return { productId: params.productId, groupIds: unique };
+}
+
+/**
+ * What each option costs on one item.
+ *
+ * The option keeps its own price as the default for every item that offers it;
+ * this is the item's own answer, and the bill uses it.
+ */
+export async function setProductModifierPrices(
+  db: Database,
+  params: {
+    actor: SessionActor;
+    productId: string;
+    prices: { modifierId: string; priceDeltaMinor: number }[];
+  },
+): Promise<{ productId: string; prices: { modifierId: string; priceDeltaMinor: number }[] }> {
+  const tenantId = tenantOf(params.actor);
+  assertCan(params.actor, 'menu:manage');
+  const product = await db
+    .select({ id: products.id })
+    .from(products)
+    .where(and(eq(products.id, params.productId), eq(products.tenantId, tenantId)))
+    .limit(1);
+  if (!product[0]) throw errors.notFound('That item is not on this menu.');
+
+  const wanted = new Map<string, number>();
+  for (const entry of params.prices) wanted.set(entry.modifierId, entry.priceDeltaMinor);
+  const ids = [...wanted.keys()];
+
+  if (ids.length > 0) {
+    // Only options the item actually offers: a price for an option it does not
+    // show would be a number nobody can see or change.
+    const offered = await db
+      .select({ id: modifiers.id })
+      .from(modifiers)
+      .innerJoin(productModifierGroups, eq(productModifierGroups.groupId, modifiers.groupId))
+      .where(
+        and(
+          eq(modifiers.tenantId, tenantId),
+          eq(productModifierGroups.tenantId, tenantId),
+          eq(productModifierGroups.productId, params.productId),
+          inArray(modifiers.id, ids),
+        ),
+      );
+    if (offered.length !== ids.length) {
+      throw errors.validation('One of those options is not on this item.');
+    }
+  }
+
+  await db.transaction(async (tx) => {
+    await tx
+      .delete(productModifierPrices)
+      .where(
+        and(
+          eq(productModifierPrices.tenantId, tenantId),
+          eq(productModifierPrices.productId, params.productId),
+        ),
+      );
+    if (ids.length > 0) {
+      await tx.insert(productModifierPrices).values(
+        ids.map((modifierId) => ({
+          tenantId,
+          productId: params.productId,
+          modifierId,
+          priceDeltaMinor: wanted.get(modifierId) ?? 0,
+        })),
+      );
+    }
+  });
+
+  return {
+    productId: params.productId,
+    prices: ids.map((modifierId) => ({ modifierId, priceDeltaMinor: wanted.get(modifierId) ?? 0 })),
+  };
+}
+
+/** Item -> option -> price, for the menu screen. */
+export async function productModifierPriceMap(
+  db: Database,
+  params: { actor: SessionActor },
+): Promise<Record<string, Record<string, number>>> {
+  const tenantId = tenantOf(params.actor);
+  const rows = await db
+    .select({
+      productId: productModifierPrices.productId,
+      modifierId: productModifierPrices.modifierId,
+      priceDeltaMinor: productModifierPrices.priceDeltaMinor,
+    })
+    .from(productModifierPrices)
+    .where(eq(productModifierPrices.tenantId, tenantId));
+  const map: Record<string, Record<string, number>> = {};
+  for (const row of rows) {
+    map[row.productId] ??= {};
+    map[row.productId]![row.modifierId] = row.priceDeltaMinor;
+  }
+  return map;
 }
 
 /** Groups per product, for the menu screen. */

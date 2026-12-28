@@ -14,7 +14,24 @@ import { errorMessage } from '@/lib/ui/error-message';
  */
 const EGYPT_MOBILE = /^01[0125][0-9]{8}$/;
 
-function digitsOf(value: string): string {
+/**
+ * The barcode the customer's card carries: eight digits, and nothing else.
+ *
+ * A scanner types it and presses Enter, so the field has to take it as it comes.
+ * Codes printed before this was eight digits carried letters, and a customer may
+ * still have one, so a value with a letter in it is searched as a barcode too
+ * instead of being stripped away.
+ */
+const CUSTOMER_BARCODE = /^[0-9]{8}$/;
+const LEGACY_BARCODE = /^(?=.*[A-Za-z])[A-Za-z0-9]{8,32}$/;
+
+function looksLikeBarcode(value: string): boolean {
+  return CUSTOMER_BARCODE.test(value) || LEGACY_BARCODE.test(value);
+}
+
+/** Digits for a phone, letters kept for an old barcode: whatever was typed stays searchable. */
+function typedValue(value: string): string {
+  if (/[A-Za-z]/.test(value)) return value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 32);
   return value.replace(/\D/g, '').slice(0, 11);
 }
 
@@ -51,8 +68,31 @@ export function CustomerBar({
   const [newName, setNewName] = useState('');
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  async function searchByBarcode(code: string): Promise<void> {
+    setBusy(true);
+    setError(null);
+    try {
+      const data = await apiFetch<{ customer?: CustomerSummary; customers?: CustomerSummary[] }>(
+        `/api/customers?barcode=${encodeURIComponent(code)}`,
+      );
+      const found = data.customer ?? data.customers?.[0] ?? null;
+      if (found) {
+        onChange(found);
+        setQuery('');
+        setResults([]);
+      } else {
+        setResults([]);
+        setError(t('customer.none'));
+      }
+    } catch (caught) {
+      setError(errorMessage(caught, t, 'customer.searchFailed'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   useEffect(() => {
-    if (value || !EGYPT_MOBILE.test(query)) {
+    if (value || (!EGYPT_MOBILE.test(query) && !looksLikeBarcode(query))) {
       setResults([]);
       return;
     }
@@ -126,17 +166,25 @@ export function CustomerBar({
         <span className="text-neutral-500">{t('customer.find')}</span>
         <input
           value={query}
-          onChange={(event) => setQuery(digitsOf(event.target.value))}
+          onChange={(event) => setQuery(typedValue(event.target.value))}
+          onKeyDown={(event) => {
+            // A scanner ends with Enter. Take the barcode straight away instead of
+            // waiting for the debounce and for a phone number that is never coming.
+            if (event.key === 'Enter' && looksLikeBarcode(query)) {
+              event.preventDefault();
+              void searchByBarcode(query);
+            }
+          }}
           placeholder="01xxxxxxxxx"
           dir="ltr"
           inputMode="numeric"
           autoComplete="off"
-          maxLength={11}
+          maxLength={32}
           className="rounded-lg border border-neutral-300 px-3 py-3 text-xl font-semibold tracking-wider tabular-nums"
         />
         <span className="flex items-center justify-between text-[10px] text-neutral-400">
           <span>{t('customer.digitsOf', { count: query.length })}</span>
-          {query.length === 11 && !EGYPT_MOBILE.test(query) ? (
+          {query.length === 11 && !EGYPT_MOBILE.test(query) && !looksLikeBarcode(query) ? (
             <span className="text-red-600">{t('customer.badNumber')}</span>
           ) : null}
         </span>
@@ -167,7 +215,7 @@ export function CustomerBar({
         </ul>
       ) : null}
 
-      {!busy && EGYPT_MOBILE.test(query) && results.length === 0 ? (
+      {!busy && EGYPT_MOBILE.test(query) && !looksLikeBarcode(query) && results.length === 0 ? (
         <p className="text-xs text-neutral-500">{t('customer.none')}</p>
       ) : null}
 

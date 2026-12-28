@@ -72,16 +72,29 @@ describe('customer sign-in', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]?.codeHash).not.toContain('123456');
 
+    // A number with no account is asked for a name first, and nothing is created
+    // until it arrives: the same code can then be sent again with the name.
+    await expect(
+      verifyOtp(db(), {
+        tenantId: SEED.org,
+        phone: PHONE,
+        code: '123456',
+        ip: '198.51.100.10',
+        userAgent: 'vitest',
+      }),
+    ).rejects.toMatchObject({ code: 'CUSTOMER_NAME_REQUIRED' });
+
     const session = await verifyOtp(db(), {
       tenantId: SEED.org,
       phone: PHONE,
       code: '123456',
+      name: 'مريم أحمد',
       ip: '198.51.100.10',
       userAgent: 'vitest',
     });
     createdCustomerId = session.customerId;
 
-    expect(session.name).toContain('عميل');
+    expect(session.name).toBe('مريم أحمد');
     expect(session.barcode).toMatch(/^C[0-9A-F]{18}$/);
 
     const resolved = await resolveCustomerSession(db(), session.token);
@@ -131,6 +144,7 @@ describe('customer sign-in', () => {
       tenantId: SEED.org,
       phone: '01055556666',
       code: '111222',
+      name: 'سارة',
       ip: '198.51.100.12',
       userAgent: 'vitest',
     });

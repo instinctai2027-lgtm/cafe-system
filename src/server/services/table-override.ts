@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { netPaidSql } from '@/server/services/settled';
 import type { Database, Db } from '@/db';
 import { diningTables, orders, payments } from '@/db/schema';

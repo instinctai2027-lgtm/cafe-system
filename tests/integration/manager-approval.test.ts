@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { SEED } from '@/db/seed-data';
+import { SEED, DEMO_MANAGER_PIN } from '@/db/seed-data';
 import { diningTables, users } from '@/db/schema';
 import { createStaffOrder } from '@/server/services/create-order';
 import { applyOrderDiscount } from '@/server/services/discounts';
 import { freeTableManually } from '@/server/services/table-override';
 import { resetPersonSecret } from '@/server/services/users-admin';
-import { AppError } from '@/server/errors';
+import '@/server/errors';
 import { db, seed, closeDb, actorFor } from '../helpers/db';
 
 /**
@@ -93,7 +93,7 @@ describe('a PIN on a waiter does not grant approval', () => {
       orderId: created.order.id,
       kind: 'PERCENT',
       value: 2000,
-      managerPin: '2468',
+      managerPin: DEMO_MANAGER_PIN,
       reason: 'staff meal',
     });
     expect(result.discountMinor).toBeGreaterThan(0);

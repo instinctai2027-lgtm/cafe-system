@@ -5,6 +5,7 @@ import { getOwnerDashboard } from '@/server/services/owner-dashboard';
 import { getLocale } from '@/lib/i18n/server';
 import { translate } from '@/lib/i18n/dictionary';
 import { formatMoney, formatTime } from '@/lib/ui/format';
+import { floorLabel } from '@/lib/i18n/floor';
 import { LiveRefresh } from '@/components/live-refresh';
 
 export const dynamic = 'force-dynamic';
@@ -173,7 +174,7 @@ export default async function DashboardPage({
         <div className="rounded-xl border border-neutral-200 bg-white p-3 lg:col-span-5">
           <div className="flex items-baseline justify-between">
             <h2 className="text-sm font-semibold">{t('dash.tables')}</h2>
-            <a className="text-[11px] text-neutral-500 underline" href={`/admin/branches/${branch.id}`}>
+            <a className="text-[11px] text-neutral-500 underline" href="/admin/branches">
               {t('dash.tablesSummary', { occupied, total: data.tables.length })}
             </a>
           </div>
@@ -184,7 +185,7 @@ export default async function DashboardPage({
               {data.tables.map((table) => (
                 <div
                   key={table.id}
-                  title={`${table.floor} · ${t(`tableStatus.${table.status}` as 'tableStatus.AVAILABLE')}`}
+                  title={`${floorLabel(table.floor, locale)} · ${t(`tableStatus.${table.status}` as 'tableStatus.AVAILABLE')}`}
                   className={`rounded-lg border px-1 py-1.5 text-center text-[11px] font-medium tabular-nums ${tableClass(table.status)}`}
                 >
                   <bdi>{table.tableNumber}</bdi>

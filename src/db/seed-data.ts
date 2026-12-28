@@ -218,6 +218,12 @@ export async function resetDemoData(db: Database): Promise<void> {
     // clear it, and it has to say so inside this transaction.
     await tx.execute(sql`select set_config('app.audit_prune', 'on', true)`);
     await tx.delete(auditLogs).where(sql`${auditLogs.tenantId} = ${tenant}`);
+    // A platform administrator is not part of the tenant, and deleting the account
+    // would make the audit trail set its actor to null - an UPDATE, which the
+    // append-only rule refuses. Their own rows go first.
+    await tx.execute(
+      sql`delete from ${auditLogs} where ${auditLogs.actorUserId} in (select id from ${users} where ${users.isPlatformAdmin} = true)`,
+    );
     await tx.delete(sessions).where(sql`${sessions.tenantId} = ${tenant}`);
     await tx.delete(userRoles).where(sql`${userRoles.tenantId} = ${tenant}`);
     await tx.delete(userBranches).where(sql`${userBranches.tenantId} = ${tenant}`);

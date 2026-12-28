@@ -2,9 +2,9 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { netPaidSql } from '@/server/services/settled';
 import type { Database, Db } from '@/db';
 import { withTransaction } from '@/db';
-import { inventoryLedger, payments, orderItems, orders } from '@/db/schema';
+import { branches, inventoryLedger, payments, orderItems, orders } from '@/db/schema';
 import type { OrderItemStatus } from '@/lib/orders/types';
-import { assertBranchAccess, assertCan, resolveTenantScope } from '@/server/auth/actor';
+import { assertBranchAccess, assertCan, can, resolveTenantScope } from '@/server/auth/actor';
 import type { SessionActor } from '@/server/auth/session';
 import { errors } from '@/server/errors';
 import type { TransitionOrderInput } from '@/server/validation/orders';
@@ -33,6 +33,8 @@ export async function transitionOrder(
     actor: SessionActor;
     orderId: string;
     input: TransitionOrderInput;
+    /** The receipt was scanned at the counter, which is what delivery requires. */
+    viaScan?: boolean;
     meta?: RequestMeta;
   },
 ): Promise<{ order: OrderView }> {
@@ -50,10 +52,47 @@ export async function transitionOrder(
     assertBranchAccess(params.actor, tenantId, order.branchId);
 
     const rule = requireTransition(order.status, params.input.to);
-    assertCan(params.actor, rule.permission, order.branchId);
+    // A scan is the till's way of handing an order over, so taking the money is
+    // enough authority for it: the cashier who is paid to hand the bag across the
+    // counter does not need the floor's permission as well.
+    /**
+     * Handing an order over is one act, and two people stand where it happens:
+     * the waiter at the table and the cashier at the counter. Both make the same
+     * transition, once, for the whole order - the counter does not need the
+     * floor's permission to give a customer their bag, and the floor does not
+     * need the till's.
+     */
+    const handOver =
+      rule.to === 'SERVED' && can(params.actor, 'order:pay', order.branchId);
+    if (!(params.viaScan && rule.to === 'SERVED' && can(params.actor, 'order:pay', order.branchId)) && !handOver) {
+      assertCan(params.actor, rule.permission, order.branchId);
+    }
 
     if (params.input.expectedVersion && params.input.expectedVersion !== order.version) {
       throw errors.versionConflict();
+    }
+
+    /**
+     * Handing an order over needs the receipt in the cashier's hand.
+     *
+     * The branch decides, and it applies to counter pickups: with the setting on,
+     * a takeaway order cannot be handed over without its receipt being scanned,
+     * so the paper (or the customer's phone) is what proves the order left the
+     * counter. Serving a table is the waiter's own act and stays as it was, and a
+     * branch that turns the setting off gets the ordinary manual button back.
+     */
+    if (rule.to === 'SERVED' && !params.viaScan && order.serviceType === 'TAKEAWAY') {
+      const branchRows = await tx
+        .select({ scanRequired: branches.deliveryScanRequired })
+        .from(branches)
+        .where(and(eq(branches.id, order.branchId), eq(branches.tenantId, tenantId)))
+        .limit(1);
+      if (branchRows[0]?.scanRequired) {
+        throw errors.conflict(
+          'This branch hands orders over by scanning the receipt. Scan it to deliver the order.',
+          [{ field: 'orderId', message: 'Delivery needs a scan' }],
+        );
+      }
     }
 
     // Cancelling keeps no sale, so money already taken has to go back first.

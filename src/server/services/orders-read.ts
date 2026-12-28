@@ -1,9 +1,9 @@
-import { and, asc, eq, gt, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray } from 'drizzle-orm';
 import type { Db } from '@/db';
 import { orders } from '@/db/schema';
 import { assertBranchAccess, assertCan, resolveTenantScope } from '@/server/auth/actor';
 import type { SessionActor } from '@/server/auth/session';
-import type { OrderSource, OrderStatus } from '@/lib/orders/types';
+import type { OrderSource, OrderStatus, Station } from '@/lib/orders/types';
 import { errors } from '@/server/errors';
 import { writeAuditLog } from './audit';
 import { loadOrderView, loadOrderViews, type OrderView } from './order-view';
@@ -55,7 +55,9 @@ export interface ListOrdersParams {
   /** Only orders from this channel, e.g. the ones placed on the website. */
   readonly source?: OrderSource;
   readonly since?: string;
-  readonly station?: 'KITCHEN' | 'BAR' | 'BAKERY' | 'NONE';
+  readonly station?: readonly Station[];
+  /** Only orders whose lines are all made and not yet handed over. */
+  readonly readyToDeliver?: boolean;
   readonly limit?: number;
 }
 
@@ -92,19 +94,54 @@ async function loadOrdersForActor(
     conditions.push(gt(orders.updatedAt, since));
   }
 
+  // A station asks for the work in front of it, newest first: on a busy day an
+  // oldest-first window filled up with tickets that were long finished and a new
+  // order never made the page. The other callers keep the ascending cursor they
+  // page with.
+  const newestFirst = (params.query.station?.length ?? 0) > 0;
   const rows = await db
     .select()
     .from(orders)
     .where(and(...conditions))
-    .orderBy(asc(orders.updatedAt))
+    .orderBy(newestFirst ? desc(orders.updatedAt) : asc(orders.updatedAt))
     .limit(params.query.limit ?? 50);
 
   const views = await loadOrderViews(db, tenantId, rows);
-  const filtered = params.query.station
-    ? views.filter((order) => order.items.some((item) => item.station === params.query.station))
+  const stations = params.query.station;
+  // A station's list is the work it still has: an order whose items at that
+  // station are all served or cancelled is finished there, and listing it would
+  // put a ticket on the screen with nothing left on it.
+  const filtered = stations && stations.length > 0
+    ? views.filter((order) =>
+        order.items.some(
+          (item) =>
+            stations.includes(item.station) &&
+            // Only work still to do: the ticket leaves the board the moment its
+            // last line on this station is ready.
+            (item.status === 'PENDING' || item.status === 'IN_PREP'),
+        ),
+      )
     : views;
 
-  const lastRow = rows[rows.length - 1];
+  /**
+   * Work that is finished at every station and still on the pass.
+   *
+   * Read from the items, not from the order's status: an order paid at the till
+   * keeps the money state PAID while its drinks are being made, so a status
+   * filter would hide exactly the orders a waiter is waiting to carry.
+   */
+  const deliverable = params.query.readyToDeliver
+    ? filtered.filter((order) => {
+        const live = order.items.filter((item) => item.status !== 'CANCELLED');
+        return (
+          live.length > 0 &&
+          live.every((item) => item.status === 'READY' || item.status === 'SERVED') &&
+          live.some((item) => item.status === 'READY')
+        );
+      })
+    : filtered;
+
+  const lastRow = newestFirst ? rows[0] : rows[rows.length - 1];
   const nextSince = lastRow ? lastRow.updatedAt.toISOString() : new Date().toISOString();
-  return { orders: filtered, nextSince };
+  return { orders: deliverable, nextSince };
 }

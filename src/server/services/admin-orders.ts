@@ -21,6 +21,12 @@ export interface AdminOrderRow {
   readonly source: string;
   readonly serviceType: string;
   readonly totalMinor: number;
+  /** The bill broken down; the detail carries it, the list does not need it. */
+  readonly subtotalMinor?: number;
+  readonly discountMinor?: number;
+  readonly taxMinor?: number;
+  readonly serviceChargeMinor?: number;
+  readonly editCount?: number;
   readonly paidMinor: number;
   readonly refundedMinor: number;
   readonly customerName: string | null;
@@ -123,7 +129,14 @@ export async function getAdminOrderDetail(
   params: { actor: SessionActor; orderId: string },
 ): Promise<{
   order: AdminOrderRow;
-  items: { name: string; quantity: number; unitPriceMinor: number; lineTotalMinor: number; status: string }[];
+  items: {
+    name: string;
+    quantity: number;
+    unitPriceMinor: number;
+    lineTotalMinor: number;
+    status: string;
+    modifiers: { name: string; priceDeltaMinor: number }[];
+  }[];
   paymentRows: { method: string; amountMinor: number; status: string; createdAt: string; isRefund: boolean }[];
 }> {
   const orderRows = await db.select().from(orders).where(eq(orders.id, params.orderId)).limit(1);
@@ -135,12 +148,22 @@ export async function getAdminOrderDetail(
   assertCan(params.actor, 'order:read', order.branchId);
 
   const itemRows = await db.execute(sql`
-    select coalesce(p.name_ar, p.name) as name, oi.quantity, oi.unit_price_minor, oi.line_total_minor, oi.status::text as status
+    select coalesce(p.name_ar, p.name) as name, oi.quantity, oi.unit_price_minor, oi.line_total_minor,
+           oi.status::text as status, oi.modifiers_snapshot
       from order_items oi
       join products p on p.id = oi.product_id
      where oi.order_id = ${order.id}
      order by oi.created_at asc
-  `) as unknown as { rows: { name: string; quantity: number; unit_price_minor: number; line_total_minor: number; status: string }[] };
+  `) as unknown as {
+    rows: {
+      name: string;
+      quantity: number;
+      unit_price_minor: number;
+      line_total_minor: number;
+      status: string;
+      modifiers_snapshot: { name: string; priceDeltaMinor: number }[] | null;
+    }[];
+  };
 
   const paymentRows = await db
     .select({
@@ -162,6 +185,11 @@ export async function getAdminOrderDetail(
       source: order.source,
       serviceType: order.serviceType,
       totalMinor: order.totalMinor,
+      subtotalMinor: order.subtotalMinor,
+      discountMinor: order.discountMinor,
+      taxMinor: order.taxMinor,
+      serviceChargeMinor: order.serviceChargeMinor,
+      editCount: order.editCount,
       paidMinor: paymentRows.filter((r) => !r.refundOfPaymentId && (r.status === 'COMPLETED' || r.status === 'REFUNDED')).reduce((s, r) => s + r.amountMinor, 0),
       refundedMinor: paymentRows.filter((r) => r.refundOfPaymentId && r.status === 'COMPLETED').reduce((s, r) => s + r.amountMinor, 0),
       customerName: order.customerName ?? null,
@@ -173,6 +201,10 @@ export async function getAdminOrderDetail(
       name: row.name,
       quantity: row.quantity,
       unitPriceMinor: row.unit_price_minor,
+      modifiers: (row.modifiers_snapshot ?? []).map((modifier) => ({
+        name: modifier.name,
+        priceDeltaMinor: modifier.priceDeltaMinor,
+      })),
       lineTotalMinor: row.line_total_minor,
       status: row.status,
     })),

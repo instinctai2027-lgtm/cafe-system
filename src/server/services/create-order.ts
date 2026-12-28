@@ -282,6 +282,7 @@ async function executeCreate(
         products: menu.products,
         modifiers: menu.modifiers,
         groups: menu.groups,
+        modifierPrices: menu.modifierPrices,
         taxRateBp: scope.branch.taxRateBp,
         serviceChargeBp: scope.branch.serviceChargeBp,
       });
@@ -354,7 +355,7 @@ async function executeCreate(
             modifiersTotalMinor: line.modifiersTotalMinor,
             lineTotalMinor: line.lineTotalMinor,
             notes: line.notes,
-            station: line.station,
+            station: line.station === 'NONE' ? 'KITCHEN' : line.station,
             status: 'PENDING' as const,
           })),
         )
@@ -412,6 +413,8 @@ async function executeCreate(
         tenantId: scope.tenantId,
         branchId: scope.branch.id,
         type: 'order.created',
+        // One submission, one event, however many times a retry replays it.
+        dedupeKey: `order:${order.id}:submitted:v${order.version}`,
         payload: {
           orderId: order.id,
           orderNumber: order.orderNumber,
@@ -425,7 +428,7 @@ async function executeCreate(
             productId: line.productId,
             name: line.productName,
             quantity: line.quantity,
-            station: line.station,
+            station: line.station === 'NONE' ? 'KITCHEN' : line.station,
           })),
         },
       });

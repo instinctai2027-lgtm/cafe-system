@@ -54,6 +54,12 @@ export const ORDER_TRANSITIONS: readonly TransitionRule[] = [
     label: 'Cancel ready order',
   },
   { from: 'SERVED', to: 'PAID', permission: 'order:pay', label: 'Settle order' },
+  /**
+   * A customer who pays before the coffee is ready still has to be handed the
+   * order: prepaid, then collected. The branch may require the receipt to be
+   * scanned for this step, which is what makes the paper the proof of handover.
+   */
+  { from: 'PAID', to: 'SERVED', permission: 'order:serve', label: 'Hand over' },
   {
     from: 'PAID',
     to: 'VOID',

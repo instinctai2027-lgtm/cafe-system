@@ -1,0 +1,11 @@
+import pg from 'pg';
+const c = new pg.Client({ connectionString: process.env.DATABASE_URL });
+await c.connect();
+const { rows } = await c.query(`select id, display_token from users where display_token is not null limit 3`);
+console.log(rows);
+const { rows: st } = await c.query(`select * from display_state`);
+console.log('state rows', st.map(r => ({ orderId: r.order_id, userId: r.user_id, mode: r.payment_mode })));
+await c.end();
+const token = rows[0].display_token;
+const res = await fetch(`http://localhost:3000/api/display/state?token=${encodeURIComponent(token)}`);
+console.log('api', res.status, (await res.text()).slice(0, 400));

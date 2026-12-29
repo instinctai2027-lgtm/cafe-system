@@ -70,6 +70,53 @@ export interface PricedOrder {
   readonly totalMinor: number;
 }
 
+export interface OrderTotalsInput {
+  readonly subtotalMinor: number;
+  readonly discountMinor?: number;
+  readonly taxRateBp: number;
+  readonly serviceChargeBp: number;
+}
+
+export interface OrderTotals {
+  readonly subtotalMinor: number;
+  readonly discountMinor: number;
+  /** What the customer is actually buying, before tax and service. */
+  readonly netSubtotalMinor: number;
+  readonly taxMinor: number;
+  readonly serviceChargeMinor: number;
+  readonly totalMinor: number;
+}
+
+/**
+ * The one place a bill's totals are worked out.
+ *
+ * Policy, in one sentence: the discount comes off the subtotal first, and tax and
+ * service are charged on what is left. Charging tax on money the customer never
+ * pays inflates the tax line, the receipt and the accountant's export at once, and
+ * it made a discounted bill add up to more than the sum of its parts.
+ *
+ * Everything that changes a bill - creating it, discounting the order, discounting
+ * a single line, editing it - goes through here, so the totals on the order, the
+ * receipt, the Z report and the accounting export cannot drift apart. The rates
+ * come from the branch, which is the only place they are configured.
+ */
+export function computeOrderTotals(input: OrderTotalsInput): OrderTotals {
+  const subtotalMinor = Math.max(0, Math.trunc(input.subtotalMinor));
+  const requestedDiscount = Math.max(0, Math.trunc(input.discountMinor ?? 0));
+  const discountMinor = Math.min(requestedDiscount, subtotalMinor);
+  const netSubtotalMinor = subtotalMinor - discountMinor;
+  const taxMinor = applyBasisPoints(netSubtotalMinor, input.taxRateBp);
+  const serviceChargeMinor = applyBasisPoints(netSubtotalMinor, input.serviceChargeBp);
+  return {
+    subtotalMinor,
+    discountMinor,
+    netSubtotalMinor,
+    taxMinor,
+    serviceChargeMinor,
+    totalMinor: netSubtotalMinor + taxMinor + serviceChargeMinor,
+  };
+}
+
 export interface PriceOrderParams {
   readonly lines: readonly PriceLineInput[];
   readonly products: ReadonlyMap<string, MenuProductContext>;
@@ -134,15 +181,19 @@ export function priceOrder(params: PriceOrderParams): PricedOrder {
   });
 
   const subtotalMinor = sumMinor(priced.map((line) => line.lineTotalMinor));
-  const taxMinor = applyBasisPoints(subtotalMinor, params.taxRateBp);
-  const serviceChargeMinor = applyBasisPoints(subtotalMinor, params.serviceChargeBp);
+  const totals = computeOrderTotals({
+    subtotalMinor,
+    discountMinor: 0,
+    taxRateBp: params.taxRateBp,
+    serviceChargeBp: params.serviceChargeBp,
+  });
 
   return {
     lines: priced,
-    subtotalMinor,
-    taxMinor,
-    serviceChargeMinor,
-    totalMinor: subtotalMinor + taxMinor + serviceChargeMinor,
+    subtotalMinor: totals.subtotalMinor,
+    taxMinor: totals.taxMinor,
+    serviceChargeMinor: totals.serviceChargeMinor,
+    totalMinor: totals.totalMinor,
   };
 }
 

@@ -46,7 +46,30 @@ export function normalizeEgyptianPhone(raw: string): string | null {
   return `+20${national}`;
 }
 
-/** How a phone is shown back to a person: 0101 234 5678. */
+/**
+ * A phone from anywhere, in E.164 form.
+ *
+ * The shop's own numbers are Egyptian and are stored the way the rest of the app
+ * expects (+20...). A visitor's number is not guessed into that shape: a +44
+ * number stays +44, and a number that is neither an Egyptian mobile nor a
+ * plausible international one is refused rather than mangled into somebody
+ * else's number.
+ */
+export function normalizePhone(raw: string): string | null {
+  const egyptian = normalizeEgyptianPhone(raw);
+  if (egyptian) return egyptian;
+
+  const trimmed = raw.trim();
+  const digits = trimmed.replace(/[^\d]/g, '');
+  if (digits.length < 8 || digits.length > 15) return null;
+  // An international number is written with its country code, either as +44... or
+  // 0044...; anything else is a local number we cannot place, so it is refused.
+  if (trimmed.startsWith('+')) return `+${digits}`;
+  if (digits.startsWith('00')) return `+${digits.slice(2)}`;
+  return null;
+}
+
+/** How a phone is shown back to a person: 0101 234 5678, or as stored abroad. */
 export function formatEgyptianPhone(normalized: string): string {
   const national = normalized.replace(/^\+20/, '');
   if (national.length !== 10) return normalized;
@@ -122,8 +145,9 @@ export async function rotateCustomerBarcode(
 export interface CustomerView {
   readonly id: string;
   readonly name: string;
-  readonly phone: string;
-  readonly phoneDisplay: string;
+  /** Null when the customer chose not to leave a number. */
+  readonly phone: string | null;
+  readonly phoneDisplay: string | null;
   readonly barcode: string;
   readonly status: 'ACTIVE' | 'SUSPENDED';
   readonly createdAt: string;
@@ -134,7 +158,7 @@ function toView(row: typeof customers.$inferSelect): CustomerView {
     id: row.id,
     name: row.name,
     phone: row.phone,
-    phoneDisplay: formatEgyptianPhone(row.phone),
+    phoneDisplay: row.phone ? formatEgyptianPhone(row.phone) : null,
     barcode: row.barcode,
     status: row.status,
     createdAt: row.createdAt.toISOString(),
@@ -163,7 +187,7 @@ export async function searchCustomers(
   if (raw.length === 0) return [];
 
   const digits = raw.replace(/[^\d]/g, '');
-  const national = digits.length > 0 ? normalizeEgyptianPhone(raw) : null;
+  const national = digits.length > 0 ? normalizePhone(raw) : null;
   const conditions = [eq(customers.tenantId, tenantId)];
 
   const matches = [
@@ -172,6 +196,8 @@ export async function searchCustomers(
     ilike(customers.barcode, `${raw}%`),
   ];
   if (national) matches.push(eq(customers.phone, national));
+  // Rows with no number simply never match a phone search; the name and barcode
+  // clauses above still find them.
   if (digits.length >= 3) {
     // A partial number: 0101 finds 0101 234 5678 by its tail.
     const tail = digits.replace(/^0+/, '').replace(/^20/, '');
@@ -228,21 +254,32 @@ export async function findByBarcode(
  */
 export async function createCustomer(
   db: Database,
-  params: { actor: SessionActor; name: string; phone: string },
+  params: { actor: SessionActor; name: string; phone?: string | null },
 ): Promise<CustomerView> {
   assertCan(params.actor, 'customer:create');
   const tenantId = resolveTenantScope(params.actor, params.actor.tenantId);
 
   const name = params.name.trim();
   if (name.length < 2) throw errors.customerNameInvalid();
-  const phone = normalizeEgyptianPhone(params.phone);
-  if (!phone) throw errors.customerPhoneInvalid();
+  /**
+   * A number is optional, a name is not.
+   *
+   * A visitor who will not give a number, or a regular the cashier knows by name,
+   * still gets a record: without one the till has nowhere to keep them, and the
+   * next visit starts from nothing. A number that is given is normalised the same
+   * way as before, and still has to be unique.
+   */
+  const rawPhone = params.phone?.trim() ?? '';
+  const phone = rawPhone.length === 0 ? null : normalizePhone(rawPhone);
+  if (rawPhone.length > 0 && !phone) throw errors.customerPhoneInvalid();
 
-  const existing = await db
-    .select()
-    .from(customers)
-    .where(and(eq(customers.tenantId, tenantId), eq(customers.phone, phone)))
-    .limit(1);
+  const existing = phone
+    ? await db
+        .select()
+        .from(customers)
+        .where(and(eq(customers.tenantId, tenantId), eq(customers.phone, phone)))
+        .limit(1)
+    : [];
   if (existing[0]) {
     throw errors.customerExists('This number already has an account.', [
       { field: 'customerId', message: existing[0].id },
@@ -291,7 +328,7 @@ export async function createCustomer(
 export async function assertCustomerLink(
   db: Database,
   params: { actor: SessionActor; tenantId: string; customerId: string },
-): Promise<{ id: string; name: string; phone: string }> {
+): Promise<{ id: string; name: string; phone: string | null }> {
   const rows = await db
     .select({ id: customers.id, name: customers.name, phone: customers.phone, status: customers.status })
     .from(customers)
@@ -306,7 +343,7 @@ export async function assertCustomerLink(
   if (row.status === 'SUSPENDED') {
     throw errors.forbidden('This customer account is suspended.');
   }
-  return { id: row.id, name: row.name, phone: row.phone };
+  return { id: row.id, name: row.name, phone: row.phone ?? null };
 }
 
 /** The customers a person has ordered for, most recent first. */

@@ -866,8 +866,12 @@ export const customers = pgTable(
     tenantId: uuid('tenant_id')
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
-    /** Normalized to +20XXXXXXXXXX; unique per organisation. */
-    phone: varchar('phone', { length: 20 }).notNull(),
+    /**
+     * E.164 where one was given: +20XXXXXXXXXX for a local mobile, the country
+     * code as typed for a visitor. Unique per organisation when present, and
+     * allowed to be absent: a name on the bill is a complete customer.
+     */
+    phone: varchar('phone', { length: 20 }),
     name: text('name').notNull(),
     /**
      * What the customer's barcode carries. Random, not derived from the phone, so
@@ -887,6 +891,8 @@ export const customers = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    // NULLs are distinct in a Postgres unique index, so many customers may have
+    // no number while a number that is given stays unique per organisation.
     uniqueIndex('customers_tenant_phone_uq').on(t.tenantId, t.phone),
     uniqueIndex('customers_barcode_uq').on(t.barcode),
     unique('customers_tenant_id_id_uq').on(t.tenantId, t.id),
@@ -1138,6 +1144,78 @@ export const managerCallStatusEnum = pgEnum('manager_call_status', ['OPEN', 'ACK
  * owners) may see or acknowledge it - a manager of another branch must never learn
  * that this one is short-staffed.
  */
+/**
+ * One row per kiosk that is allowed to place orders.
+ *
+ * A kiosk used to prove itself with a code shared by the whole branch, written in
+ * the repository: one leaked code was every kiosk in that branch. A row here is a
+ * single device: its own credential (stored as a hash), the branch it belongs to,
+ * when it was last seen, and whether it has been revoked. Revoking one device
+ * leaves the others working, and the server is what enforces it - the tablet
+ * cannot talk its way past a revoked row.
+ */
+export const kioskDevices = pgTable(
+  'kiosk_devices',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    branchId: uuid('branch_id')
+      .notNull()
+      .references(() => branches.id, { onDelete: 'cascade' }),
+    /** What the staff call this screen: "كشك المدخل", "كشك التراس". */
+    label: text('label').notNull(),
+    /** SHA-256 of the credential. The credential itself is shown once, at enrolment. */
+    tokenHash: text('token_hash').notNull(),
+    /** The first characters, so a person can match a device to a row in a list. */
+    tokenPrefix: varchar('token_prefix', { length: 12 }).notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
+    lastSeenIp: text('last_seen_ip'),
+    orderCount: integer('order_count').notNull().default(0),
+    createdByUserId: uuid('created_by_user_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    revokedByUserId: uuid('revoked_by_user_id'),
+    revokedReason: text('revoked_reason'),
+  },
+  (t) => [
+    uniqueIndex('kiosk_devices_token_uq').on(t.tokenHash),
+    index('kiosk_devices_branch_idx').on(t.tenantId, t.branchId),
+  ],
+);
+
+/**
+ * A single-use code that lets an owner set a new approval PIN.
+ *
+ * Only the hash is kept, the row expires, and it is marked used in the same
+ * transaction that changes the PIN. Starting one is a platform administrator's
+ * action, is audited, and notifies the owner; the current PIN is never readable
+ * and never returned by anything.
+ */
+export const ownerPinRecoveries = pgTable(
+  'owner_pin_recoveries',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    codeHash: text('code_hash').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    createdByUserId: uuid('created_by_user_id'),
+    /** How the caller established that this really is the owner. */
+    identityCheck: text('identity_check').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('owner_pin_recoveries_user_idx').on(t.userId, t.createdAt)],
+);
+
 export const managerCalls = pgTable(
   'manager_calls',
   {

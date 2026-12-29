@@ -35,7 +35,7 @@ export async function recordPayment(
     idempotencyKey: string;
     meta?: { ip?: string | null; userAgent?: string | null };
   },
-): Promise<{ payment: Payment; order: OrderView; fullyPaid: boolean }> {
+): Promise<{ payment: Payment; order: OrderView; fullyPaid: boolean; changeMinor: number }> {
   return withTransaction(db, async (tx) => {
     const orderRows = await tx.select().from(orders).where(eq(orders.id, params.orderId)).for('update').limit(1);
     const order = orderRows[0];
@@ -61,11 +61,9 @@ export async function recordPayment(
         payment: existing[0],
         order: view!,
         fullyPaid: order.status === 'PAID',
+        // A retried request answers the same way: the change is the same change.
+        changeMinor: Math.max(0, (params.input.receivedMinor ?? 0) - existing[0].amountMinor),
       };
-    }
-
-    if (!PAYABLE_STATUSES.includes(order.status as (typeof PAYABLE_STATUSES)[number])) {
-      throw errors.orderNotPayable(`An order in ${order.status} cannot take a payment.`);
     }
 
     const paidRow = await tx
@@ -76,6 +74,48 @@ export async function recordPayment(
       .where(and(eq(payments.tenantId, tenantId), eq(payments.orderId, order.id), isSettled()));
     const paidMinor = paidRow[0]?.paid ?? 0;
     const remaining = order.totalMinor - paidMinor;
+
+    /**
+     * A paid bill that grew after an edit is still owed the difference.
+     *
+     * The sale was recognised when it was first settled, and the extra coffee is
+     * collected on the same order as a second, separate payment - the original
+     * payment row is never rewritten, so the day's takings show both. Anything
+     * with nothing outstanding, and every other status, is refused as before.
+     */
+    const payable =
+      (PAYABLE_STATUSES as readonly string[]).includes(order.status) ||
+      (order.status === 'PAID' && remaining > 0);
+    if (!payable) {
+      throw errors.orderNotPayable(`An order in ${order.status} cannot take a payment.`);
+    }
+
+    /**
+     * Cash handed over is counted, never assumed.
+     *
+     * Short of the amount is refused - a drawer that takes 80 for a 100 bill and
+     * calls it settled is a shortage with a receipt. More than the amount is
+     * change: it is returned to the customer, never recorded as a sale.
+     */
+    const receivedMinor = params.input.receivedMinor ?? null;
+    if (receivedMinor !== null) {
+      if (params.input.method !== 'CASH') {
+        throw errors.validation('Only a cash payment has an amount handed over.', [
+          { field: 'receivedMinor', message: 'Not a cash payment', method: params.input.method },
+        ]);
+      }
+      if (receivedMinor < params.input.amountMinor) {
+        throw errors.validation('That is less than the amount due.', [
+          {
+            field: 'receivedMinor',
+            message: 'Received is short of the payment',
+            dueMinor: params.input.amountMinor,
+            receivedMinor,
+          },
+        ]);
+      }
+    }
+    const changeMinor = receivedMinor === null ? 0 : receivedMinor - params.input.amountMinor;
 
     if (params.input.amountMinor > remaining) {
       throw errors.paymentExceedsBalance('That is more than the outstanding balance.', [
@@ -88,12 +128,21 @@ export async function recordPayment(
       ]);
     }
 
+    /**
+     * Which drawer the money lands in.
+     *
+     * The row is locked before it is checked: a shift that closes while a payment
+     * is in flight would otherwise freeze its figures first and then take the
+     * money, and the cash would be missing from the Z report with nothing to show
+     * for it. Locking makes the two operations take turns.
+     */
     let shiftId = params.input.shiftId ?? null;
     if (shiftId) {
       const shiftRows = await tx
         .select({ id: shifts.id, status: shifts.status })
         .from(shifts)
         .where(and(eq(shifts.id, shiftId), eq(shifts.tenantId, tenantId), eq(shifts.branchId, order.branchId)))
+        .for('update')
         .limit(1);
       if (!shiftRows[0] || shiftRows[0].status !== 'OPEN') {
         throw errors.conflict('That shift is not open.');
@@ -110,8 +159,24 @@ export async function recordPayment(
             eq(shifts.status, 'OPEN'),
           ),
         )
+        .for('update')
         .limit(1);
       shiftId = openShift[0]?.id ?? null;
+    }
+
+    /**
+     * Cash needs a drawer.
+     *
+     * A cash sale with no open shift is money the drawer never counted: it is in
+     * nobody's float, it is not in the Z report, and the difference surfaces at
+     * the end of the day as a variance with no explanation. Card, wallet and the
+     * transfer apps settle through the bank, so they may be recorded without one -
+     * and when a shift is open they are attached to it anyway.
+     */
+    if (params.input.method === 'CASH' && !shiftId) {
+      throw errors.conflict('Open a shift before taking cash, so the drawer can be counted.', [
+        { field: 'method', message: 'No open shift for this cashier' },
+      ]);
     }
 
     // Paying from the cafe wallet is a real debit against the customer's balance,
@@ -179,15 +244,19 @@ export async function recordPayment(
 
     const fullyPaid = paidMinor + payment.amountMinor >= order.totalMinor;
     if (fullyPaid) {
-      const updated = await tx
-        .update(orders)
-        .set({ status: 'PAID', version: order.version + 1, updatedAt: now })
-        .where(and(eq(orders.id, order.id), eq(orders.tenantId, tenantId), eq(orders.version, order.version)))
-        .returning({ id: orders.id });
-      if (!updated[0]) throw errors.versionConflict();
+      // Already PAID: the supplemental payment closes the balance without moving
+      // the order's status again or bumping its version for no reason.
+      if (order.status !== 'PAID') {
+        const updated = await tx
+          .update(orders)
+          .set({ status: 'PAID', version: order.version + 1, updatedAt: now })
+          .where(and(eq(orders.id, order.id), eq(orders.tenantId, tenantId), eq(orders.version, order.version)))
+          .returning({ id: orders.id });
+        if (!updated[0]) throw errors.versionConflict();
 
-      // A settled order ends its table's turn; see releaseTableIfIdle.
-      await releaseTableIfIdle(tx, { tenantId, tableId: order.tableId, now });
+        // A settled order ends its table's turn; see releaseTableIfIdle.
+        await releaseTableIfIdle(tx, { tenantId, tableId: order.tableId, now });
+      }
 
       await enqueueOutboxEvent(tx, {
         tenantId,
@@ -217,6 +286,8 @@ export async function recordPayment(
         amountMinor: payment.amountMinor,
         shiftId,
         fullyPaid,
+        receivedMinor,
+        changeMinor,
       },
       ip: params.meta?.ip ?? null,
       userAgent: params.meta?.userAgent ?? null,
@@ -224,7 +295,7 @@ export async function recordPayment(
 
     const view = await loadOrderView(tx, tenantId, order.id);
     if (!view) throw errors.internal('The order could not be reloaded after the payment.');
-    return { payment, order: view, fullyPaid };
+    return { payment, order: view, fullyPaid, changeMinor };
   });
 }
 
@@ -494,11 +565,16 @@ export async function sumCompletedPayments(db: Db, tenantId: string, orderId: st
 /**
  * Gives back the difference when an order is edited down after it was paid.
  *
- * No manager PIN: the customer is standing at the counter and the cashier is the
- * one hearing "I don't want the second one". The refund is attached to the
- * payments that actually took the money, newest first, so the shift report shows
- * the money going back out and the drawer's expected cash drops by it. A wallet
- * payment is credited back to the wallet rather than paid out in cash.
+ * Money leaving the drawer is an authorised action here, not a courtesy: the
+ * caller must present a manager PIN for this branch, exactly like a refund at the
+ * till, and the approval is what the audit entry records. The amount is the one
+ * the server computed from the new bill, so the approval cannot be stretched to
+ * cover more than the edit actually gives back.
+ *
+ * The refund is attached to the payments that actually took the money, newest
+ * first, so the shift report shows the money going back out and the drawer's
+ * expected cash drops by it. A wallet payment is credited back to the wallet
+ * rather than paid out in cash.
  *
  * A drawer that cannot cover the refund is not a reason to refuse the edit: the
  * refund row is the record either way, and the shortage shows up as a drawer
@@ -514,9 +590,18 @@ export async function refundOrderDifference(
     actorUserId: string | null;
     /** Unique per edit, so a retried edit cannot refund twice. */
     idempotencyBase: string;
+    /** Approval for the money going back; verified before a single row is written. */
+    managerPin: string;
+    reason?: string | null;
   },
-): Promise<number> {
-  if (params.amountMinor <= 0) return 0;
+): Promise<{ refundedMinor: number; approvedByManagerUserId: string }> {
+  if (params.amountMinor <= 0) return { refundedMinor: 0, approvedByManagerUserId: '' };
+
+  const manager = await verifyManagerPin(db, {
+    tenantId: params.tenantId,
+    branchId: params.branchId,
+    pin: params.managerPin,
+  });
 
   const settled = await db
     .select()
@@ -623,5 +708,5 @@ export async function refundOrderDifference(
     }
   }
 
-  return params.amountMinor - left;
+  return { refundedMinor: params.amountMinor - left, approvedByManagerUserId: manager.managerUserId };
 }

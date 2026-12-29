@@ -34,5 +34,14 @@ export const POST = route(async (request: Request, context: { params: Promise<{ 
     }
   });
 
-  return jsonOk({ payment: result.payment, order: result.order, fullyPaid: result.fullyPaid }, { status: 201 });
+  return jsonOk(
+    {
+      payment: result.payment,
+      order: result.order,
+      fullyPaid: result.fullyPaid,
+      // What goes back to the customer out of the note they handed over.
+      changeMinor: result.changeMinor,
+    },
+    { status: 201 },
+  );
 });

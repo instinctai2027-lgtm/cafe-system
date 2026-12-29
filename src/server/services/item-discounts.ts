@@ -1,14 +1,27 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { netPaidSql } from '@/server/services/settled';
-import type { Database } from '@/db';
+import type { Database, Db } from '@/db';
 import { withTransaction } from '@/db';
-import { orderItems, orders, payments } from '@/db/schema';
+import { branches, orderItems, orders, payments } from '@/db/schema';
 import { assertBranchAccess, assertCan, resolveTenantScope } from '@/server/auth/actor';
 import type { SessionActor } from '@/server/auth/session';
 import { errors } from '@/server/errors';
 import { writeAuditLog } from './audit';
 import { verifyManagerPin } from './manager-approval';
 import { loadOrderView, type OrderView } from './order-view';
+import { computeOrderTotals } from './pricing';
+
+/** The branch's tax and service rates, the only place they are configured. */
+async function branchRates(db: Db, tenantId: string, branchId: string) {
+  const rows = await db
+    .select({ taxRateBp: branches.taxRateBp, serviceChargeBp: branches.serviceChargeBp })
+    .from(branches)
+    .where(and(eq(branches.id, branchId), eq(branches.tenantId, tenantId)))
+    .limit(1);
+  const row = rows[0];
+  if (!row) throw errors.notFound('Branch not found.');
+  return row;
+}
 
 /**
  * Item-level discounts.
@@ -107,8 +120,16 @@ export async function applyItemDiscount(db: Database, input: ItemDiscountInput):
       `)
     ) as unknown as { rows: { subtotal: number }[] };
     const subtotalMinor = Number(totals.rows[0]?.subtotal ?? 0);
-    const totalMinor = subtotalMinor - order.discountMinor + order.taxMinor + order.serviceChargeMinor;
-    if (totalMinor < 0) throw errors.conflict('That discount would make the order negative.');
+    // One rule for the whole bill: the discount comes off first, then tax and
+    // service on what is left.
+    const rates = await branchRates(tx, tenantId, order.branchId);
+    const bill = computeOrderTotals({
+      subtotalMinor,
+      discountMinor: order.discountMinor,
+      taxRateBp: rates.taxRateBp,
+      serviceChargeBp: rates.serviceChargeBp,
+    });
+    const totalMinor = bill.totalMinor;
 
     const paidRows = await tx
       .select({ paid: netPaidSql })
@@ -119,7 +140,13 @@ export async function applyItemDiscount(db: Database, input: ItemDiscountInput):
 
     await tx
       .update(orders)
-      .set({ subtotalMinor, totalMinor, updatedAt: new Date() })
+      .set({
+        subtotalMinor,
+        taxMinor: bill.taxMinor,
+        serviceChargeMinor: bill.serviceChargeMinor,
+        totalMinor,
+        updatedAt: new Date(),
+      })
       .where(and(eq(orders.id, order.id), eq(orders.tenantId, tenantId)));
 
     await writeAuditLog(tx, {
@@ -187,11 +214,24 @@ export async function removeItemDiscount(
       `)
     ) as unknown as { rows: { subtotal: number }[] };
     const subtotalMinor = Number(totals.rows[0]?.subtotal ?? 0);
-    const totalMinor = subtotalMinor - order.discountMinor + order.taxMinor + order.serviceChargeMinor;
+    const rates = await branchRates(tx, tenantId, order.branchId);
+    const bill = computeOrderTotals({
+      subtotalMinor,
+      discountMinor: order.discountMinor,
+      taxRateBp: rates.taxRateBp,
+      serviceChargeBp: rates.serviceChargeBp,
+    });
+    const totalMinor = bill.totalMinor;
 
     await tx
       .update(orders)
-      .set({ subtotalMinor, totalMinor, updatedAt: new Date() })
+      .set({
+        subtotalMinor,
+        taxMinor: bill.taxMinor,
+        serviceChargeMinor: bill.serviceChargeMinor,
+        totalMinor,
+        updatedAt: new Date(),
+      })
       .where(and(eq(orders.id, order.id), eq(orders.tenantId, tenantId)));
 
     await writeAuditLog(tx, {

@@ -6,7 +6,7 @@ import { createTable, deleteTable, listTables, updateTable } from '@/server/serv
 import { createStaffOrder } from '@/server/services/create-order';
 import { recordPayment } from '@/server/services/payments';
 import { AppError } from '@/server/errors';
-import { actorFor, closeDb, db, seed } from '../helpers/db';
+import { actorFor, closeDb, db, openDrawer, seed } from '../helpers/db';
 
 /**
  * Table management from the admin screen: rename, re-seat, move floor or zone,
@@ -19,6 +19,7 @@ let counter = 0;
 
 beforeAll(async () => {
   await seed();
+  await openDrawer();
 });
 afterAll(async () => {
   await closeDb();

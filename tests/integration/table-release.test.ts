@@ -5,10 +5,11 @@ import { diningTables } from '@/db/schema';
 import { createStaffOrder } from '@/server/services/create-order';
 import { recordPayment } from '@/server/services/payments';
 import { transitionOrder } from '@/server/services/transition-order';
-import { db, seed, closeDb, actorFor } from '../helpers/db';
+import { actorFor, closeDb, db, openDrawer, seed } from '../helpers/db';
 
 beforeAll(async () => {
   await seed();
+  await openDrawer();
 });
 afterAll(async () => {
   await closeDb();

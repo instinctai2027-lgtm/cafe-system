@@ -58,6 +58,14 @@ export interface ListOrdersParams {
   readonly station?: readonly Station[];
   /** Only orders whose lines are all made and not yet handed over. */
   readonly readyToDeliver?: boolean;
+  /**
+   * Only orders that still owe money.
+   *
+   * A paid bill that grew after an edit keeps the status PAID and carries a
+   * balance; the till has to find it to collect the difference, so the filter
+   * reads the money on the order rather than the status.
+   */
+  readonly outstandingOnly?: boolean;
   readonly limit?: number;
 }
 
@@ -141,7 +149,11 @@ async function loadOrdersForActor(
       })
     : filtered;
 
+  const outstanding = params.query.outstandingOnly
+    ? deliverable.filter((order) => order.dueMinor > 0)
+    : deliverable;
+
   const lastRow = newestFirst ? rows[0] : rows[rows.length - 1];
   const nextSince = lastRow ? lastRow.updatedAt.toISOString() : new Date().toISOString();
-  return { orders: deliverable, nextSince };
+  return { orders: outstanding, nextSince };
 }

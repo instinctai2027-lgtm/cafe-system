@@ -27,6 +27,8 @@ export const POST = route(async (request: Request, context: { params: Promise<{ 
     orderId,
     stations,
     status: input.status,
+    managerPin: input.managerPin,
+    reason: input.reason,
     meta: clientMeta(request),
   });
   after(async () => {

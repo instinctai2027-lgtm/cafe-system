@@ -179,6 +179,26 @@ export function PosScreen({
     modifierIds: [],
   });
   const [savingEdit, setSavingEdit] = useState(false);
+  /**
+   * Approval for an edit that gives money back.
+   *
+   * Shrinking a bill that was already paid hands cash to the customer, so the
+   * server asks for a manager PIN. The field is always visible in the edit panel:
+   * a cashier who does not need it leaves it empty, and the notice says what is
+   * missing when one is required.
+   */
+  const [editPin, setEditPin] = useState('');
+  /**
+   * Bills the server said are still open when the drawer was counted.
+   *
+   * Closing over them is allowed, but only after the cashier has been shown what
+   * is still owed, so the list comes back from the refusal and the button turns
+   * into the deliberate second request.
+   */
+  const [openBillsAtClose, setOpenBillsAtClose] = useState<
+    { orderNumber: number; dueMinor: number }[] | null
+  >(null);
+  const [editReason, setEditReason] = useState('');
 
   /** The reason a code was refused, in the cashier's language. */
   function codeRefusal(caught: unknown): string {
@@ -326,7 +346,12 @@ export function PosScreen({
         balanceDueMinor: number;
       }>(`/api/orders/${openOrder.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ items, version: openOrder.version }),
+        body: JSON.stringify({
+          items,
+          version: openOrder.version,
+          ...(editPin ? { managerPin: editPin } : {}),
+          ...(editReason.trim() ? { refundReason: editReason.trim() } : {}),
+        }),
       });
       setOpenOrder(data.order);
       setOpenOrders((current) =>
@@ -342,6 +367,8 @@ export function PosScreen({
       setEditQty({});
       setEditAdd([]);
       setEditPick({ productId: '', modifierIds: [] });
+      setEditPin('');
+      setEditReason('');
       const parts = [t('cashier.editSaved', { amount: formatMoney(data.order.totalMinor, currency) })];
       if (data.refundedMinor > 0) {
         parts.push(t('cashier.editRefunded', { amount: formatMoney(data.refundedMinor, currency) }));
@@ -685,6 +712,11 @@ export function PosScreen({
                       countedCashMinor: Math.max(0, Math.round(Number(countedCash) * 100) || 0),
                       ...(managerPin ? { managerPin } : {}),
                       ...(varianceReason.trim() ? { varianceReason: varianceReason.trim() } : {}),
+                      // Closing over open bills needs a written reason and a
+                      // manager PIN, which the server checks.
+                      ...(openBillsAtClose && varianceReason.trim()
+                        ? { overrideReason: varianceReason.trim() }
+                        : {}),
                     }),
                   })
                     .then((data) => {
@@ -696,17 +728,41 @@ export function PosScreen({
                       setShowDrawer(false);
                       setMovements([]);
                       setCashSummary(null);
+                      setOpenBillsAtClose(null);
                       setNotice({ tone: 'ok', text: t('cashier.shiftClosed') });
                     })
-                    .catch((caught) =>
-                      setNotice({ tone: 'error', text: errorMessage(caught, t, 'error.unknown') }),
-                    )
+                    .catch((caught) => {
+                      const detail = (caught as { details?: { field?: string; openOrders?: unknown }[] })
+                        .details?.[0];
+                      if (detail?.field === 'openOrders' && Array.isArray(detail.openOrders)) {
+                        setOpenBillsAtClose(
+                          detail.openOrders as { orderNumber: number; dueMinor: number }[],
+                        );
+                        setNotice({
+                          tone: 'error',
+                          text: t('cashier.openBillsBeforeClose', {
+                            count: String(detail.openOrders.length),
+                          }),
+                        });
+                        return;
+                      }
+                      setNotice({ tone: 'error', text: errorMessage(caught, t, 'error.unknown') });
+                    })
                     .finally(() => setClosing(false));
                 }}
                 className="rounded-md border border-neutral-900 px-3 py-2 text-xs font-medium text-neutral-900 disabled:opacity-50"
               >
-                {t('cashier.closeShift')}
+                {openBillsAtClose ? t('cashier.closeAnyway') : t('cashier.closeShift')}
               </button>
+              {openBillsAtClose ? (
+                <ul className="mt-1 flex flex-col gap-0.5 text-[11px] text-red-600">
+                  {openBillsAtClose.map((bill) => (
+                    <li key={bill.orderNumber}>
+                      #{bill.orderNumber} · {formatMoney(bill.dueMinor, currency)}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
             </div>
           ) : (
             <div className="flex items-end gap-1">
@@ -1151,6 +1207,25 @@ export function PosScreen({
                           </span>
                         </div>
                       ))}
+                    </div>
+                    <div className="flex flex-wrap items-end gap-2 rounded-lg bg-amber-50 p-2">
+                      <label className="flex flex-col gap-0.5 text-[10px] text-neutral-600">
+                        {t('cashier.editManagerPin')}
+                        <input
+                          className="w-20 rounded-md border border-neutral-300 px-2 py-1 text-sm"
+                          inputMode="numeric"
+                          value={editPin}
+                          onChange={(event) => setEditPin(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                        />
+                      </label>
+                      <label className="flex flex-col gap-0.5 text-[10px] text-neutral-600">
+                        {t('cashier.editRefundReason')}
+                        <input
+                          className="w-44 rounded-md border border-neutral-300 px-2 py-1 text-sm"
+                          value={editReason}
+                          onChange={(event) => setEditReason(event.target.value.slice(0, 280))}
+                        />
+                      </label>
                     </div>
                     <div className="flex items-center gap-2">
                       <button

@@ -22,7 +22,9 @@ export type OutboxEventType =
   | 'order.voided'
   | 'payment.refunded'
   | 'inventory.low_stock'
-  | 'shift.closed';
+  | 'shift.closed'
+  /** A platform administrator started an owner PIN recovery: the owner is told. */
+  | 'owner.pin_recovery_started';
 
 export interface EnqueueEventInput {
   readonly tenantId: string;

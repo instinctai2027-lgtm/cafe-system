@@ -109,7 +109,18 @@ export default async function ReportsPage({
         <div className="grid grid-cols-2 divide-neutral-100 sm:grid-cols-4 sm:divide-x sm:divide-x-reverse">
           <Metric label={t('reports.grossSales')} value={money(summary.grossMinor)} strong />
           <Metric label={t('reports.discounts')} value={money(summary.discountMinor)} />
+          <Metric label={t('reports.tax')} value={money(summary.taxMinor)} />
+          <Metric label={t('reports.service')} value={money(summary.serviceChargeMinor)} />
           <Metric label={t('reports.refunds')} value={money(summary.refundMinor)} />
+          <Metric label={t('reports.collected')} value={money(summary.collectedMinor)} />
+          <Metric
+            label={t('reports.cashOut')}
+            value={money(
+              report.cashMovements.expensesMinor +
+                report.cashMovements.withdrawalsMinor -
+                report.cashMovements.depositsMinor,
+            )}
+          />
           <Metric label={t('reports.netSales')} value={money(summary.netMinor)} strong />
           <Metric label={t('reports.outstanding')} value={money(summary.outstandingMinor)} />
           <Metric label={t('reports.paidOrders')} value={String(summary.paidOrders)} />

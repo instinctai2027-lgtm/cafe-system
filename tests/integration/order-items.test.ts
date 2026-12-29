@@ -5,10 +5,11 @@ import { updateItemStatus } from '@/server/services/order-items';
 import { transitionOrder } from '@/server/services/transition-order';
 import { recordPayment } from '@/server/services/payments';
 import { AppError } from '@/server/errors';
-import { actorFor, closeDb, db, seed } from '../helpers/db';
+import { actorFor, closeDb, db, openDrawer, seed } from '../helpers/db';
 
 beforeAll(async () => {
   await seed();
+  await openDrawer();
 });
 afterAll(async () => {
   await closeDb();

@@ -1,11 +1,12 @@
 import { and, eq } from 'drizzle-orm';
 import { netPaidSql } from '@/server/services/settled';
-import type { Database } from '@/db';
+import type { Database, Db } from '@/db';
 import { withTransaction } from '@/db';
-import { discountCodeRedemptions, discountCodes, orderDiscounts, orders, payments } from '@/db/schema';
+import { branches, discountCodeRedemptions, discountCodes, orderDiscounts, orders, payments } from '@/db/schema';
 import { assertBranchAccess, assertCan, resolveTenantScope } from '@/server/auth/actor';
 import type { SessionActor } from '@/server/auth/session';
 import { errors } from '@/server/errors';
+import { computeOrderTotals } from './pricing';
 import { writeAuditLog } from './audit';
 import { verifyManagerPin } from './manager-approval';
 import { loadOrderView, type OrderView } from './order-view';
@@ -64,6 +65,18 @@ function appliedAmount(subtotalMinor: number, kind: 'PERCENT' | 'AMOUNT', value:
 function basisPointsOf(subtotalMinor: number, amountMinor: number): number {
   if (subtotalMinor <= 0) return 0;
   return Math.floor((amountMinor * 10_000) / subtotalMinor);
+}
+
+/** The branch's tax and service rates: the only place they are configured. */
+async function branchRates(db: Db, tenantId: string, branchId: string) {
+  const rows = await db
+    .select({ taxRateBp: branches.taxRateBp, serviceChargeBp: branches.serviceChargeBp })
+    .from(branches)
+    .where(and(eq(branches.id, branchId), eq(branches.tenantId, tenantId)))
+    .limit(1);
+  const row = rows[0];
+  if (!row) throw errors.notFound('Branch not found.');
+  return row;
 }
 
 export async function applyOrderDiscount(db: Database, input: ApplyDiscountInput): Promise<OrderView> {
@@ -166,14 +179,29 @@ export async function applyOrderDiscount(db: Database, input: ApplyDiscountInput
       approvedByUserId = approval.managerUserId;
     }
 
-    const totalMinor = order.subtotalMinor - appliedMinor + order.taxMinor + order.serviceChargeMinor;
+    // The bill is re-totalled by the one function that owns that arithmetic, so
+    // tax and service follow the discount instead of sitting on the old gross.
+    const rates = await branchRates(tx, tenantId, order.branchId);
+    const totals = computeOrderTotals({
+      subtotalMinor: order.subtotalMinor,
+      discountMinor: appliedMinor,
+      taxRateBp: rates.taxRateBp,
+      serviceChargeBp: rates.serviceChargeBp,
+    });
+    const totalMinor = totals.totalMinor;
     if (paidMinor > totalMinor) {
       throw errors.conflict('This order is already paid beyond the new total. Refund first.');
     }
 
     await tx
       .update(orders)
-      .set({ discountMinor: appliedMinor, totalMinor, updatedAt: new Date() })
+      .set({
+        discountMinor: totals.discountMinor,
+        taxMinor: totals.taxMinor,
+        serviceChargeMinor: totals.serviceChargeMinor,
+        totalMinor,
+        updatedAt: new Date(),
+      })
       .where(and(eq(orders.id, order.id), eq(orders.tenantId, tenantId)));
 
     const existing = await tx
@@ -279,10 +307,23 @@ export async function removeOrderDiscount(
       approvedByUserId = approval.managerUserId;
     }
 
-    const totalMinor = order.subtotalMinor + order.taxMinor + order.serviceChargeMinor;
+    const rates = await branchRates(tx, tenantId, order.branchId);
+    const totals = computeOrderTotals({
+      subtotalMinor: order.subtotalMinor,
+      discountMinor: 0,
+      taxRateBp: rates.taxRateBp,
+      serviceChargeBp: rates.serviceChargeBp,
+    });
+    const totalMinor = totals.totalMinor;
     await tx
       .update(orders)
-      .set({ discountMinor: 0, totalMinor, updatedAt: new Date() })
+      .set({
+        discountMinor: 0,
+        taxMinor: totals.taxMinor,
+        serviceChargeMinor: totals.serviceChargeMinor,
+        totalMinor,
+        updatedAt: new Date(),
+      })
       .where(and(eq(orders.id, order.id), eq(orders.tenantId, tenantId)));
     await tx
       .delete(orderDiscounts)

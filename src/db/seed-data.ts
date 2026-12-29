@@ -173,7 +173,23 @@ export const SEED_QR_TOKENS = {
   zayedT3: 'seed-qr-zayed-table-03-4c1f39',
 } as const;
 
-export const SEED_KIOSK_TOKEN = 'seed-kiosk-maadi-shared-7a3f92c1';
+/**
+ * Kiosk codes are minted per install, never written in the repository.
+ *
+ * A kiosk code is the whole authorization for placing an order from that screen,
+ * so a value that ships in the source is a value every reader of the source
+ * holds. Each seed run mints a fresh 32-byte code per branch (or takes the one
+ * handed in by the environment), and the seed prints it once so the code can be
+ * typed into the kiosk and then rotated from the admin screens when it leaks.
+ */
+function kioskSecret(name: string): string {
+  const fromEnv = process.env[name];
+  if (fromEnv) return fromEnv;
+  return randomBytes(24).toString('base64url');
+}
+
+export const SEED_KIOSK_TOKEN = kioskSecret('SEED_KIOSK_TOKEN');
+export const SEED_KIOSK_TOKEN_ZAYED = kioskSecret('SEED_KIOSK_TOKEN_ZAYED');
 
 export interface SeedSummary {
   readonly organizationId: string;
@@ -277,7 +293,7 @@ export async function seedDemoData(db: Database): Promise<SeedSummary> {
       serviceChargeBp: 500,
       address: 'Beverly Hills, Sheikh Zayed, Giza',
       phone: '+20 100 000 0002',
-      kioskToken: 'seed-kiosk-zayed-shared-2b6d41e8',
+      kioskToken: SEED_KIOSK_TOKEN_ZAYED,
       isActive: true,
     },
   ]);

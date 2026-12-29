@@ -63,8 +63,15 @@ export interface HourlyRow {
 export interface ReportSummary {
   readonly grossMinor: number;
   readonly discountMinor: number;
+  /** Tax on the net after discount, straight off the orders. */
+  readonly taxMinor: number;
+  /** Service charge on the net after discount. */
+  readonly serviceChargeMinor: number;
   readonly refundMinor: number;
+  /** Sales after discount and refunds: what the period actually earned. */
   readonly netMinor: number;
+  /** Money that moved through the payment rows, refunds subtracted. */
+  readonly collectedMinor: number;
   readonly paidOrders: number;
   readonly averageOrderMinor: number;
   readonly itemsSold: number;
@@ -77,6 +84,21 @@ export interface ReportSummary {
    * waits here until the till collects it into the drawer.
    */
   readonly outstandingMinor: number;
+  /**
+   * Orders minus what was collected minus what is still owed.
+   *
+   * Zero means the report, the payment ledger and the bills tell the same story.
+   * A non-zero number is a defect to chase, not a rounding difference, so it is
+   * printed rather than smoothed away.
+   */
+  readonly reconciliationMinor: number;
+}
+
+/** Cash that moved through the drawers outside a sale. */
+export interface ReportCashMovements {
+  readonly expensesMinor: number;
+  readonly withdrawalsMinor: number;
+  readonly depositsMinor: number;
 }
 
 export interface BranchReport {
@@ -89,24 +111,21 @@ export interface BranchReport {
   readonly summary: ReportSummary;
   readonly hourly: HourlyRow[];
   /** The window before this one, for the comparison line. Null when it is empty. */
-  readonly previous: { orders: number; grossMinor: number } | null;
+  readonly previous: { orders: number; grossMinor: number; netMinor: number } | null;
+  readonly cashMovements: ReportCashMovements;
   readonly totals: { orders: number; grossMinor: number; averageOrderMinor: number };
 }
 
 /**
- * Revenue is money that came in, not a label.
+ * Which orders belong in the period's figures.
  *
- * An order paid at the till and handed over later ends as SERVED, and one paid
- * after the meal ends as PAID; both took the same money. Filtering on
- * `status = 'PAID'` dropped the first kind out of every report, so the sum is
- * taken from the payments themselves: everything taken in, minus what went back.
+ * Every bill that was rung up and not cancelled, whatever its status and however
+ * much of it has been paid. The money side is answered separately: what was
+ * collected comes from the payment rows, and what is still owed is the gap
+ * between the two, so a partly refunded bill cannot vanish from the sales and
+ * leave a negative day behind it.
  */
-const revenueOrderSql = sql`o.status not in ('CANCELLED', 'VOID') and coalesce((
-  select sum(case
-    when p.status not in ('COMPLETED', 'REFUNDED') then 0
-    when p.refund_of_payment_id is null then p.amount_minor
-    else -p.amount_minor end)
-    from payments p where p.order_id = o.id), 0) >= o.total_minor`;
+const revenueOrderSql = sql`o.status not in ('CANCELLED', 'VOID')`;
 
 export async function branchReport(
   db: Db,
@@ -307,7 +326,42 @@ async function loadBranchReport(
     rows: { item_id: string; name: string; unit: string; consumed_milli: number; wastage_milli: number }[];
   };
 
+  const taxRows = (await db.execute(sql`
+    select coalesce(sum(o.tax_minor), 0)::int as tax,
+           coalesce(sum(o.service_charge_minor), 0)::int as service
+      from orders o
+     where o.tenant_id = ${tenantId}
+       and o.branch_id = ${params.branchId}
+       and ${revenueOrderSql}
+       and o.created_at >= now() - (${days} * interval '1 day')
+  `)) as unknown as { rows: { tax: number; service: number }[] };
+
+  // Collected is read from the payment rows themselves, refunds subtracted: a
+  // refund is money going out, never a negative sale.
+  const collectedRows = (await db.execute(sql`
+    select coalesce(sum(case when p.refund_of_payment_id is null then p.amount_minor else -p.amount_minor end), 0)::int as collected
+      from payments p
+     where p.tenant_id = ${tenantId}
+       and p.branch_id = ${params.branchId}
+       and p.status in ('COMPLETED', 'REFUNDED')
+       and p.created_at >= now() - (${days} * interval '1 day')
+  `)) as unknown as { rows: { collected: number }[] };
+
+  const cashMovementRows = (await db.execute(sql`
+    select coalesce(sum(case when m.kind = 'EXPENSE' then m.amount_minor else 0 end), 0)::int as expenses,
+           coalesce(sum(case when m.kind = 'WITHDRAWAL' then m.amount_minor else 0 end), 0)::int as withdrawals,
+           coalesce(sum(case when m.kind = 'DEPOSIT' then m.amount_minor else 0 end), 0)::int as deposits
+      from shift_cash_movements m
+     where m.tenant_id = ${tenantId}
+       and m.branch_id = ${params.branchId}
+       and m.created_at >= now() - (${days} * interval '1 day')
+  `)) as unknown as { rows: { expenses: number; withdrawals: number; deposits: number }[] };
+
   const summaryRow = summaryRows.rows[0] ?? { orders: 0, net: 0, discount: 0 };
+  const taxRow = taxRows.rows[0] ?? { tax: 0, service: 0 };
+  const collectedMinor = collectedRows.rows[0]?.collected ?? 0;
+  const cashRow = cashMovementRows.rows[0] ?? { expenses: 0, withdrawals: 0, deposits: 0 };
+  const outstandingMinor = outstandingRows.rows[0]?.outstanding ?? 0;
   const refundMinor = refundRows.rows[0]?.amount ?? 0;
   const byHour = new Map(hourlyRows.rows.map((row) => [Number(row.hour), row]));
   const previousRow = previousRows.rows[0];
@@ -318,12 +372,21 @@ async function loadBranchReport(
       grossMinor: summaryRow.net + summaryRow.discount,
       discountMinor: summaryRow.discount,
       refundMinor,
+      taxMinor: taxRow.tax,
+      serviceChargeMinor: taxRow.service,
       netMinor: summaryRow.net - refundMinor,
+      collectedMinor,
+      reconciliationMinor: summaryRow.net - collectedMinor - outstandingMinor,
       paidOrders: summaryRow.orders,
       averageOrderMinor: summaryRow.orders > 0 ? Math.round(summaryRow.net / summaryRow.orders) : 0,
       itemsSold: itemRows.rows[0]?.quantity ?? 0,
       cancelledCount: cancelledRows.rows[0]?.count ?? 0,
-      outstandingMinor: outstandingRows.rows[0]?.outstanding ?? 0,
+      outstandingMinor,
+    },
+    cashMovements: {
+      expensesMinor: cashRow.expenses,
+      withdrawalsMinor: cashRow.withdrawals,
+      depositsMinor: cashRow.deposits,
     },
     hourly: Array.from({ length: 24 }, (_, hour) => {
       const row = byHour.get(hour);
@@ -331,7 +394,7 @@ async function loadBranchReport(
     }),
     previous:
       previousRow && previousRow.orders > 0
-        ? { orders: previousRow.orders, grossMinor: previousRow.gross }
+        ? { orders: previousRow.orders, grossMinor: previousRow.gross, netMinor: previousRow.gross }
         : null,
     daily: daily.rows.map((row) => ({ day: row.day, orders: row.orders, grossMinor: row.gross })),
     productMix: productMix.rows.map((row) => ({

@@ -68,12 +68,21 @@ describe('customer accounts', () => {
     }
   });
 
-  it('refuses a number that is not Egyptian, and a name that is not a name', async () => {
+  it('takes a visitor number, and still refuses one it cannot place', async () => {
     const cashier = await actorFor('cashier.maadi@demo.local');
-    await expect(
-      createCustomer(db(), { actor: cashier, name: 'Visitor', phone: '+447700900123' }),
-    ).rejects.toBeInstanceOf(AppError);
+    // A tourist is a customer: a number with its country code is kept as it is.
+    const visitor = await createCustomer(db(), {
+      actor: cashier,
+      name: 'Visitor',
+      phone: '+447700900123',
+    });
+    expect(visitor.phone).toBe('+447700900123');
+
+    // No country code and too short to be anything: refused rather than guessed.
     await expect(createCustomer(db(), { actor: cashier, name: 'M', phone: '01112345678' })).rejects.toBeInstanceOf(
+      AppError,
+    );
+    await expect(createCustomer(db(), { actor: cashier, name: 'Someone', phone: '12345' })).rejects.toBeInstanceOf(
       AppError,
     );
   });
@@ -123,22 +132,16 @@ describe('customer accounts', () => {
   });
 });
 
-describe('a cashier order needs a customer', () => {
-  it('refuses a POS order with no customer attached', async () => {
+describe('a cashier order does not need a customer', () => {
+  it('takes a POS order with nobody attached to it', async () => {
     const cashier = await actorFor('cashier.maadi@demo.local');
-    await expect(
-      createStaffOrder(db(), {
-        actor: cashier,
-        input: orderInput(),
-        idempotencyKey: 'test-no-customer-1',
-      }),
-    ).rejects.toBeInstanceOf(AppError);
-
-    try {
-      await createStaffOrder(db(), { actor: cashier, input: orderInput(), idempotencyKey: 'test-no-customer-2' });
-    } catch (error) {
-      expect((error as AppError).code).toBe('CUSTOMER_REQUIRED');
-    }
+    const created = await createStaffOrder(db(), {
+      actor: cashier,
+      input: orderInput(),
+      idempotencyKey: 'test-no-customer-1',
+    });
+    expect(created.order.totalMinor).toBeGreaterThan(0);
+    expect(created.order.customerName ?? null).toBeNull();
   });
 
   it('takes a POS order once a customer is linked, and keeps the name on the order', async () => {

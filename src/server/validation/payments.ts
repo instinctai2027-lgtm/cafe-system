@@ -7,6 +7,13 @@ export const recordPaymentSchema = z
     amountMinor: z.number().int().positive().max(100_000_000),
     externalRef: z.string().trim().max(128).nullable().optional(),
     shiftId: z.string().uuid().nullable().optional(),
+    /**
+     * What the customer handed over, for a cash sale.
+     *
+     * Only the change is derived from it: the payment itself is the amount owed,
+     * so a till that types the wrong figure cannot turn a 100 into a 200 sale.
+     */
+    receivedMinor: z.number().int().min(0).max(100_000_000).nullable().optional(),
   })
   .strict();
 
@@ -40,6 +47,14 @@ export const closeShiftSchema = z
       .optional(),
     /** Required when the drawer does not match, so a shortage is explained. */
     varianceReason: z.string().trim().min(3).max(280).optional(),
+    /**
+     * Why a drawer is being closed while bills are still open.
+     *
+     * A normal close is refused while anything is owed. Getting past that needs a
+     * manager or owner PIN and this sentence saying why, so the shift is never
+     * closed over an unpaid table by accident or without a name attached to it.
+     */
+    overrideReason: z.string().trim().min(3).max(280).optional(),
   })
   .strict();
 

@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, notInArray, sql } from "drizzle-orm";
 import { isSettled } from "@/server/services/settled";
 import type { Database, Db } from "@/db";
 import { withTransaction } from "@/db";
@@ -60,6 +60,23 @@ export interface ZReport {
   /** The closer's words for a drawer that did not match. */
   readonly varianceReason?: string;
   readonly currency: string;
+  /**
+   * Bills that were still open when the drawer closed.
+   *
+   * Kept on the report so a closed shift can be read later without guessing: the
+   * money that came in after it belongs to whoever collected it, and these rows
+   * say what was already sitting on the floor at the time.
+   */
+  /** Who signed off closing with money still owed, and why. */
+  readonly openOrdersApprovedBy?: string;
+  readonly openOrdersOverrideReason?: string;
+  readonly openOrdersAtClose?: readonly {
+    readonly orderId: string;
+    readonly orderNumber: number;
+    readonly status: string;
+    readonly totalMinor: number;
+    readonly dueMinor: number;
+  }[];
 }
 
 export async function openShift(
@@ -295,6 +312,86 @@ export async function closeShift(
       approvedByUserId = approval.managerUserId;
     }
 
+    /**
+     * Bills still open when the drawer is counted.
+     *
+     * Read from the money on the order, not from its status: a table that is
+     * still eating has an unpaid bill whether it is SUBMITTED, READY or SERVED,
+     * and a paid bill that grew after an edit still owes the difference. The
+     * cashier sees the list and closes deliberately, and nothing here cancels or
+     * voids an order - the kitchen keeps working and the money is collected
+     * later, on whatever shift is open then.
+     */
+    const openOrderRows = await tx
+      .select({
+        orderId: orders.id,
+        orderNumber: orders.orderNumber,
+        status: orders.status,
+        totalMinor: orders.totalMinor,
+        paidMinor: sql<number>`coalesce((
+          select sum(case when p.refund_of_payment_id is null then p.amount_minor else -p.amount_minor end)
+            from payments p
+           where p.order_id = ${orders.id} and p.tenant_id = ${tenantId} and p.status = 'COMPLETED'
+        ), 0)::int`,
+      })
+      .from(orders)
+      .where(
+        and(
+          eq(orders.tenantId, tenantId),
+          eq(orders.branchId, shift.branchId),
+          notInArray(orders.status, ['PAID', 'CANCELLED', 'VOID']),
+        ),
+      );
+    const openOrders = openOrderRows
+      .map((row) => ({
+        orderId: row.orderId,
+        orderNumber: row.orderNumber,
+        status: row.status,
+        totalMinor: row.totalMinor,
+        dueMinor: Math.max(0, row.totalMinor - row.paidMinor),
+      }))
+      .filter((row) => row.dueMinor > 0);
+
+    /**
+     * A drawer does not close over unpaid bills.
+     *
+     * The normal close is refused while anything is still owed. A manager or the
+     * owner can close anyway - a table that walked out at midnight is a real thing
+     * - but only with their PIN and a sentence saying why, and the bills and their
+     * balances are written onto the shift and into the audit trail. Nothing here
+     * cancels, voids or pays anything: the money is still owed, on the next shift.
+     */
+    let openOrdersApprovedBy: string | null = null;
+    const overrideReason = params.input.overrideReason?.trim() ?? '';
+    if (openOrders.length > 0) {
+      if (!overrideReason) {
+        throw errors.conflict(
+          `${openOrders.length} bill(s) are still open. They have to be settled, or a manager has to override with a reason.`,
+          [
+            {
+              field: 'openOrders',
+              message: 'Open bills block the close',
+              openOrders: openOrders.slice(0, 50),
+              openOrdersTotalMinor: openOrders.reduce((sum, bill) => sum + bill.dueMinor, 0),
+            },
+          ],
+          'فيه فواتير لسه مفتوحة. لازم تتسدد، أو مدير يصرّح بالإقفال بسبب مكتوب.',
+        );
+      }
+      if (!params.input.managerPin) {
+        throw errors.managerApprovalRequired(
+          'Closing with open bills needs a manager or owner PIN.',
+          [{ field: 'managerPin', message: 'Manager approval required', openOrders: openOrders.length }],
+        );
+      }
+      const approval = await verifyManagerPin(tx, {
+        tenantId,
+        branchId: shift.branchId,
+        pin: params.input.managerPin,
+      });
+      openOrdersApprovedBy = approval.managerUserId;
+    }
+
     const closedAt = new Date();
 
     const zReport: ZReport = {
@@ -320,6 +417,9 @@ export async function closeShift(
       ...(approvedByUserId
         ? { varianceApprovedByUserId: approvedByUserId }
         : {}),
+      ...(openOrders.length > 0 ? { openOrdersAtClose: openOrders } : {}),
+      ...(overrideReason ? { openOrdersOverrideReason: overrideReason } : {}),
+      ...(openOrdersApprovedBy ? { openOrdersApprovedBy } : {}),
     };
 
     const updatedRows = await tx
@@ -358,6 +458,9 @@ export async function closeShift(
         ...(approvedByUserId
           ? { varianceApprovedByUserId: approvedByUserId }
           : {}),
+        openOrdersAtClose: openOrders,
+        openOrdersOverrideReason: overrideReason || null,
+        openOrdersApprovedBy,
       },
     });
 

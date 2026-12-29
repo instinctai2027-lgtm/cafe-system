@@ -63,6 +63,19 @@ export const editOrderSchema = z
     notes: z.string().trim().max(500).nullable().optional(),
     expectedTotalMinor: z.number().int().min(0).nullable().optional(),
     version: z.number().int().min(1).optional(),
+    /**
+     * Approval for the money an edit gives back.
+     *
+     * Shrinking a bill that was already paid returns cash to the customer, so the
+     * server asks for a manager PIN the same way a refund does. Growing the bill
+     * never needs one - nothing leaves the drawer.
+     */
+    managerPin: z
+      .string()
+      .trim()
+      .regex(/^[0-9]{4,8}$/, 'PIN must be 4 to 8 digits')
+      .optional(),
+    refundReason: z.string().trim().max(280).optional(),
   })
   .strict();
 
@@ -142,8 +155,20 @@ export const updateItemStatusSchema = z
 
 export const updateStationStatusSchema = z
   .object({
-    station: z.enum(['KITCHEN', 'BAR', 'BAKERY']),
+    station: z.enum(STATIONS),
     status: z.enum(['IN_PREP', 'READY']),
+    /**
+     * Approval for putting a finished ticket back on the board.
+     *
+     * Finishing a ticket is the station's own call. Un-finishing it moves work
+     * the pass has already handed over, so the server asks a manager to sign it.
+     */
+    managerPin: z
+      .string()
+      .trim()
+      .regex(/^[0-9]{4,8}$/, 'PIN must be 4 to 8 digits')
+      .optional(),
+    reason: z.string().trim().max(280).optional(),
   })
   .strict();
 
@@ -166,6 +191,11 @@ export const listOrdersQuerySchema = z
     since: z.string().datetime().optional(),
     /** Orders every station has finished and nobody has handed over yet. */
     readyToDeliver: z
+      .string()
+      .optional()
+      .transform((value) => value === '1' || value === 'true'),
+    /** Orders that still owe money, whatever their status says. */
+    outstanding: z
       .string()
       .optional()
       .transform((value) => value === '1' || value === 'true'),

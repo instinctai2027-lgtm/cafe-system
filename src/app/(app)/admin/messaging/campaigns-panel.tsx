@@ -23,7 +23,7 @@ export function CampaignsPanel({
 }: {
   locale: Locale;
   campaigns: CampaignView[];
-  customers: { id: string; name: string; phoneDisplay: string }[];
+  customers: { id: string; name: string; phoneDisplay: string | null }[];
 }) {
   const t = (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) =>
     translate(locale, key, params);
@@ -152,7 +152,7 @@ export function CampaignsPanel({
               />
               <span>{customer.name}</span>
               <span className="text-xs text-neutral-500" dir="ltr">
-                {customer.phoneDisplay}
+                {customer.phoneDisplay ?? '—'}
               </span>
             </label>
           ))}

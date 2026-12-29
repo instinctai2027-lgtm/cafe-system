@@ -7,11 +7,13 @@ import {
   orders,
   rateLimits,
   roles,
+  shifts,
   userBranches,
   userRoles,
   users,
 } from '@/db/schema';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
+import { SEED } from '@/db/seed-data';
 import { loadEnvFiles } from '@/lib/load-env';
 import { seedChoices } from './choices';
 import type { SessionActor } from '@/server/auth/session';
@@ -37,6 +39,36 @@ export async function seed(): Promise<SeedSummary> {
   const summary = await seedDemoData(db());
   await seedChoices(db());
   return summary;
+}
+
+/**
+ * Opens the cashier's drawer, the way the till does before the first sale.
+ *
+ * Cash can no longer be taken without an open shift - money in no drawer is
+ * money missing from the Z report - so a test that sells for cash opens one
+ * first, exactly like a real shift.
+ */
+export async function openDrawer(
+  branchId: string = SEED.branchMaadi,
+  email = 'cashier.maadi@demo.local',
+  openingFloatMinor = 0,
+): Promise<string> {
+  const { openShift } = await import('@/server/services/shifts');
+  const actor = await actorFor(email);
+  const existing = await db()
+    .select({ id: shifts.id })
+    .from(shifts)
+    .where(
+      and(
+        eq(shifts.branchId, branchId),
+        eq(shifts.cashierUserId, actor.userId),
+        eq(shifts.status, 'OPEN'),
+      ),
+    )
+    .limit(1);
+  if (existing[0]) return existing[0].id;
+  const shift = await openShift(db(), { actor, input: { branchId, openingFloatMinor } });
+  return shift.id;
 }
 
 export async function closeDb(): Promise<void> {

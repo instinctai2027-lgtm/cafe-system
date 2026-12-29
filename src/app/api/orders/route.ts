@@ -54,6 +54,7 @@ export const GET = route(async (request: Request) => {
     since: url.searchParams.get('since') ?? undefined,
     station: url.searchParams.get('station') ?? undefined,
     readyToDeliver: url.searchParams.get('readyToDeliver') ?? undefined,
+    outstanding: url.searchParams.get('outstanding') ?? undefined,
     limit: url.searchParams.get('limit') ?? undefined,
   });
 
@@ -65,6 +66,7 @@ export const GET = route(async (request: Request) => {
       since: query.since,
       station: query.station,
       readyToDeliver: query.readyToDeliver,
+      outstandingOnly: query.outstanding,
       limit: query.limit,
     },
   });

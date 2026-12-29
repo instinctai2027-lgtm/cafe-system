@@ -80,21 +80,30 @@ export async function createCampaign(
 
     // Suspended customers and people who opted out are written as SKIPPED rather
     // than left out, so the log answers "why did she not get it?".
-    const rows = audience.map((customer) => ({
-      tenantId,
-      campaignId,
-      customerId: customer.id,
-      phone: customer.phone,
-      status:
-        customer.status === 'SUSPENDED' || customer.optOut ? ('SKIPPED' as const) : ('PENDING' as const),
-      lastError:
-        customer.status === 'SUSPENDED'
-          ? 'customer_suspended'
-          : customer.optOut
-            ? 'customer_opted_out'
-            : null,
-    }));
+    const rows = audience
+      // A customer with no number cannot be messaged at all: they get a SKIPPED
+      // row with the reason, so the log answers "why not her?" honestly.
+      .map((customer) => ({
+        tenantId,
+        campaignId,
+        customerId: customer.id,
+        phone: customer.phone ?? '',
+        status:
+          customer.status === 'SUSPENDED' || customer.optOut || !customer.phone
+            ? ('SKIPPED' as const)
+            : ('PENDING' as const),
+        lastError:
+          customer.status === 'SUSPENDED'
+            ? 'customer_suspended'
+            : customer.optOut
+              ? 'customer_opted_out'
+              : !customer.phone
+                ? 'customer_no_phone'
+                : null,
+      }));
 
+    // A customer with no number cannot be messaged: they are counted as skipped
+    // rather than handed an empty recipient row.
     await tx.insert(messageRecipients).values(rows).onConflictDoNothing();
     return { campaignId, recipients: rows.length };
   });

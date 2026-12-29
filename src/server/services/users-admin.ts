@@ -356,6 +356,26 @@ export async function resetPersonSecret(
     if (!person) throw errors.notFound('Person not found.');
     if (person.isPlatformAdmin) throw errors.forbidden('Platform administrators are managed elsewhere.');
 
+    /**
+     * Nobody resets the owner's PIN except the owner.
+     *
+     * A manager holds admin:manage, which is what the staff screen needs. That
+     * must not reach the account whose PIN approves refunds: a manager who could
+     * set the owner's PIN could approve their own refunds with it, and the audit
+     * trail would name the owner. A manager who has genuinely lost the owner's
+     * access goes through the platform administrator, not the staff screen.
+     */
+    const targetRoles = await tx
+      .select({ code: roles.code })
+      .from(userRoles)
+      .innerJoin(roles, eq(roles.id, userRoles.roleId))
+      .where(eq(userRoles.userId, params.userId));
+    const targetIsOwner = targetRoles.some((row) => row.code === 'OWNER');
+    const actorIsOwner = params.actor.roles.some((role) => role.code === 'OWNER');
+    if (targetIsOwner && !actorIsOwner) {
+      throw errors.forbidden("Only an owner can reset the owner's sign-in or PIN.");
+    }
+
     await tx
       .update(users)
       .set({

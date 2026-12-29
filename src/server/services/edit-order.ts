@@ -210,17 +210,26 @@ export async function editOrder(
      * Up: the order is owed the difference and stays open for it, which means a
      * paid order becomes payable again instead of sitting PAID with a balance.
      */
-    const refundedMinor =
-      paidBefore > priced.totalMinor
-        ? await refundOrderDifference(tx, {
-            tenantId,
-            branchId: order.branchId,
-            orderId: order.id,
-            amountMinor: paidBefore - priced.totalMinor,
-            actorUserId: params.actor.userId,
-            idempotencyBase: `edit-refund:${order.id}:${order.editCount + 1}`,
-          })
-        : 0;
+    const refundDueMinor = paidBefore > priced.totalMinor ? paidBefore - priced.totalMinor : 0;
+    if (refundDueMinor > 0 && !params.input.managerPin) {
+      throw errors.managerApprovalRequired(
+        'Giving money back on a paid order needs a manager PIN.',
+        [{ field: 'managerPin', message: 'Manager approval required', refundDueMinor }],
+      );
+    }
+    const refund = refundDueMinor > 0
+      ? await refundOrderDifference(tx, {
+          tenantId,
+          branchId: order.branchId,
+          orderId: order.id,
+          amountMinor: refundDueMinor,
+          actorUserId: params.actor.userId,
+          idempotencyBase: `edit-refund:${order.id}:${order.editCount + 1}`,
+          managerPin: params.input.managerPin ?? '',
+          reason: params.input.refundReason ?? null,
+        })
+      : { refundedMinor: 0, approvedByManagerUserId: '' };
+    const refundedMinor = refund.refundedMinor;
     const paidAfter = paidBefore - refundedMinor;
     // A paid bill that grows stays paid: the sale is recognised, and the
     // difference shows as the order's due until the till collects it. Flipping it
@@ -276,6 +285,8 @@ export async function editOrder(
         paidBeforeMinor: paidBefore,
         paidAfterMinor: paidAfter,
         refundedMinor,
+        refundApprovedBy: refund.approvedByManagerUserId || null,
+        refundReason: params.input.refundReason ?? null,
         balanceDueMinor: Math.max(0, updated.totalMinor - paidAfter),
         statusBefore: order.status,
         statusAfter: updated.status,

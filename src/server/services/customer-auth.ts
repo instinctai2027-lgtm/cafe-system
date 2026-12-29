@@ -33,7 +33,7 @@ const OTP_LIMITS = {
 
 export interface RequestOtpInput {
   readonly tenantId: string;
-  readonly phone: string;
+  readonly phone: string | null;
   readonly ip: string | null;
 }
 
@@ -53,7 +53,7 @@ export async function requestOtp(
   input: RequestOtpInput,
   deps: RequestOtpDeps = {},
 ): Promise<{ expiresAt: string }> {
-  const phone = normalizeEgyptianPhone(input.phone);
+  const phone = normalizeEgyptianPhone(input.phone ?? '');
   if (!phone) throw errors.customerPhoneInvalid();
 
   // A phone cannot ask for codes in a loop, and neither can one address.
@@ -90,7 +90,7 @@ export async function requestOtp(
 
 export interface VerifyOtpInput {
   readonly tenantId: string;
-  readonly phone: string;
+  readonly phone: string | null;
   readonly code: string;
   /** Asked for on the first sign-in of a phone that has no account yet. */
   readonly name?: string | null;
@@ -103,7 +103,7 @@ export interface CustomerSession {
   readonly customerId: string;
   readonly tenantId: string;
   readonly name: string;
-  readonly phone: string;
+  readonly phone: string | null;
   readonly barcode: string;
   readonly expiresAt: string;
 }
@@ -151,7 +151,7 @@ async function findOrCreateCustomer(
 }
 
 export async function verifyOtp(db: Database, input: VerifyOtpInput): Promise<CustomerSession> {
-  const phone = normalizeEgyptianPhone(input.phone);
+  const phone = normalizeEgyptianPhone(input.phone ?? '');
   if (!phone) throw errors.customerPhoneInvalid();
 
   /**
@@ -242,7 +242,8 @@ export interface ResolvedCustomer {
   readonly customerId: string;
   readonly tenantId: string;
   readonly name: string;
-  readonly phone: string;
+  /** Null when the customer never gave a number; they cannot sign in by code. */
+  readonly phone: string | null;
   readonly barcode: string;
   readonly status: string;
   readonly createdAt: Date;

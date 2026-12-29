@@ -6,10 +6,11 @@ import { createStaffOrder } from '@/server/services/create-order';
 import { applyOrderDiscount, removeOrderDiscount } from '@/server/services/discounts';
 import { recordPayment } from '@/server/services/payments';
 import { AppError } from '@/server/errors';
-import { actorFor, closeDb, db, seed } from '../helpers/db';
+import { actorFor, closeDb, db, openDrawer, seed } from '../helpers/db';
 
 beforeAll(async () => {
   await seed();
+  await openDrawer();
 });
 afterAll(async () => {
   await closeDb();

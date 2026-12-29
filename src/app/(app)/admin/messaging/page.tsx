@@ -35,7 +35,7 @@ export default async function MessagingPage() {
         customers={audience.map((customer) => ({
           id: customer.id,
           name: customer.name,
-          phoneDisplay: formatEgyptianPhone(customer.phone),
+          phoneDisplay: customer.phone ? formatEgyptianPhone(customer.phone) : null,
         }))}
       />
     </div>

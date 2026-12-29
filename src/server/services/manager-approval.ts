@@ -1,4 +1,4 @@
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import { getDb, type Db } from '@/db';
 import { roles, userBranches, userRoles, users } from '@/db/schema';
 import { verifySecret } from '@/server/auth/password';
@@ -9,8 +9,14 @@ import { enforceRateLimit } from '@/server/http/rate-limit';
  * Manager approval by PIN.
  *
  * The PIN is checked against the hash of a user who actually holds a manager
- * role in the branch that owns the order. It is never logged, never returned,
- * and never compared in application code against a stored plaintext.
+ * role in the branch that owns the order. The owner of the business counts: they
+ * are the person a manager calls when the manager is the one who needs approving,
+ * and an owner who cannot sign for a refund is an owner locked out of their own
+ * shop. A waiter or a cashier with a PIN of their own still cannot approve
+ * anything - the role is checked, not just the number.
+ *
+ * The PIN is never logged, never returned, and never compared in application code
+ * against a stored plaintext.
  *
  * A four-to-six digit PIN is only a few thousand guesses, so the check is
  * counted per branch and window before any hash is compared: 20 attempts per
@@ -21,6 +27,16 @@ import { enforceRateLimit } from '@/server/http/rate-limit';
  * nothing at all.
  */
 const PIN_LIMIT = { limit: 20, windowSeconds: 15 * 60 } as const;
+
+/**
+ * The roles whose PIN can approve money leaving, a discount, or a finished
+ * ticket going back on the board.
+ *
+ * The owner is included on purpose and nobody below a manager is: approval is a
+ * responsibility, not a convenience, and widening it to every staff member would
+ * make the PIN a formality.
+ */
+const APPROVER_ROLES = ['OWNER', 'BRANCH_MANAGER'] as const;
 
 export async function verifyManagerPin(
   db: Db,
@@ -47,7 +63,7 @@ export async function verifyManagerPin(
         eq(users.tenantId, params.tenantId),
         eq(users.isActive, true),
         isNotNull(users.pinHash),
-        eq(roles.code, 'BRANCH_MANAGER'),
+        inArray(roles.code, APPROVER_ROLES),
         eq(userBranches.branchId, params.branchId),
       ),
     );

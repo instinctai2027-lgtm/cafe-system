@@ -6,10 +6,11 @@ import { transitionOrder } from '@/server/services/transition-order';
 import { recordPayment } from '@/server/services/payments';
 import { listOrdersForActor } from '@/server/services/orders-read';
 import { branchReport } from '@/server/services/reports';
-import { actorFor, closeDb, db, seed } from '../helpers/db';
+import { actorFor, closeDb, db, openDrawer, seed } from '../helpers/db';
 
 beforeAll(async () => {
   await seed();
+  await openDrawer();
 });
 afterAll(async () => {
   await closeDb();

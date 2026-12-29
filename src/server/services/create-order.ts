@@ -24,6 +24,7 @@ import { enqueueOutboxEvent } from './outbox';
 import { priceOrder, type PricedLine } from './pricing';
 import { loadRecipes, requirementsFor } from './recipes';
 import { resolveBranchByKioskToken, resolveTableByQrToken } from './table-context';
+import { touchKiosk } from './kiosk-devices';
 
 /**
  * Order creation.
@@ -105,13 +106,16 @@ export async function createStaffOrder(
    * table, kiosk or website order may arrive before anybody is identified, and
    * those channels keep working exactly as they did.
    */
+  /**
+   * A customer is optional on every channel, the counter included.
+   *
+   * The till used to insist on a linked customer, which turned a coffee into a
+   * form to fill in. A name on the bill, a number, both, or nobody at all are all
+   * complete orders now; the name and number are snapshotted onto the order when
+   * they are given.
+   */
   const customerId = params.input.customerId ?? null;
-  if (params.input.source === 'POS' && !customerId) {
-    throw errors.customerRequired('Link a customer to this order before it can be taken.', [
-      { field: 'customerId', message: 'Required for a cashier order' },
-    ]);
-  }
-  let linked: { id: string; name: string; phone: string } | null = null;
+  let linked: { id: string; name: string; phone: string | null } | null = null;
   if (customerId) {
     linked = await assertCustomerLink(db, { actor: params.actor, tenantId, customerId });
   }
@@ -148,6 +152,8 @@ export async function createPublicOrder(
 ): Promise<CreateOrderResult> {
   let branch: BranchContext;
   let tableId: string | null = null;
+  /** Which kiosk placed this order, when it came from one. */
+  let kioskDeviceId: string | null = null;
 
   if (params.input.qrToken) {
     const context = await resolveTableByQrToken(db, params.input.qrToken);
@@ -159,7 +165,9 @@ export async function createPublicOrder(
       ]);
     }
   } else if (params.input.kioskToken) {
-    branch = await resolveBranchByKioskToken(db, params.input.kioskToken);
+    const kiosk = await resolveBranchByKioskToken(db, params.input.kioskToken);
+    branch = kiosk;
+    kioskDeviceId = kiosk.deviceId;
     tableId = null;
   } else {
     throw errors.validation('A QR code or kiosk code is required.', [
@@ -198,7 +206,17 @@ export async function createPublicOrder(
     publicRequest: true,
   };
 
-  return executeCreate(db, scope, params.input, params.idempotencyKey, params.meta ?? {});
+  const created = await executeCreate(db, scope, params.input, params.idempotencyKey, params.meta ?? {});
+
+  // The device is counted after the sale is committed: a kiosk that is slow to be
+  // marked must never hold up the order in front of the customer.
+  if (kioskDeviceId) {
+    await touchKiosk(db, kioskDeviceId, params.meta?.ip ?? null).catch(() => {
+      /* last-seen is a convenience, not part of the sale */
+    });
+  }
+
+  return created;
 }
 
 /**

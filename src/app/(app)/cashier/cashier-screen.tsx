@@ -78,13 +78,22 @@ export function CashierScreen({
   const [codeError, setCodeError] = useState<string | null>(null);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [splitOpen, setSplitOpen] = useState(false);
+  /**
+   * What the customer handed over, for a cash sale.
+   *
+   * The change is shown before the payment is recorded, so the cashier reads the
+   * note back to the customer instead of doing arithmetic at the till. Leaving it
+   * empty records the exact amount, which is what a card or a wallet does.
+   */
+  const [received, setReceived] = useState('');
+  const [changeMinor, setChangeMinor] = useState<number | null>(null);
 
   const selected = useMemo(() => orders.find((order) => order.id === selectedId) ?? null, [orders, selectedId]);
   const remainingMinor = selected ? selected.totalMinor - selected.paidMinor : 0;
 
   const reload = useCallback(async () => {
     const data = await apiFetch<{ orders: OrderView[]; nextSince: string }>(
-      `/api/orders?branchId=${branchId}&status=SUBMITTED,IN_PREP,READY,SERVED`,
+      `/api/orders?branchId=${branchId}&status=SUBMITTED,IN_PREP,READY,SERVED,PAID&outstanding=1`,
     );
     setOrders(data.orders);
   }, [branchId]);
@@ -118,7 +127,8 @@ export function CashierScreen({
       fetchPage: async (cursor) => {
         const query = new URLSearchParams({
           branchId,
-          status: 'SUBMITTED,IN_PREP,READY,SERVED',
+          status: 'SUBMITTED,IN_PREP,READY,SERVED,PAID',
+          outstanding: '1',
           ...(cursor ? { since: cursor } : {}),
         });
         const data = await apiFetch<{ orders: OrderView[]; nextSince: string }>(`/api/orders?${query.toString()}`);
@@ -164,6 +174,14 @@ export function CashierScreen({
     }
   }
 
+  /** What the customer gets back, worked out before anything is recorded. */
+  const changePreview = (() => {
+    if (method !== 'CASH' || received.trim() === '') return 0;
+    const handed = Math.round((Number.parseFloat(received) || 0) * 100);
+    const due = splitOpen ? Math.round((Number.parseFloat(amount) || 0) * 100) : remainingMinor;
+    return Math.max(0, handed - due);
+  })();
+
   async function takePayment() {
     if (!selected) return;
     // The total is the order's, not a number the cashier types. A split payment
@@ -178,11 +196,26 @@ export function CashierScreen({
     setMessage(null);
     const signature = `pay:${selected.id}:${method}:${minor}`;
     try {
-      await apiFetch(`/api/orders/${selected.id}/payments`, {
+      const receivedMinor =
+        method === 'CASH' && received.trim() !== ''
+          ? Math.round(Number.parseFloat(received) * 100)
+          : null;
+      if (receivedMinor !== null && (!Number.isFinite(receivedMinor) || receivedMinor < minor)) {
+        setError(t('cashier.receivedTooLow'));
+        setBusy(false);
+        return;
+      }
+      const paid = await apiFetch<{ changeMinor: number }>(`/api/orders/${selected.id}/payments`, {
         method: 'POST',
         headers: { 'idempotency-key': keys.keyFor(signature) },
-        body: JSON.stringify({ method, amountMinor: minor }),
+        body: JSON.stringify({
+          method,
+          amountMinor: minor,
+          ...(receivedMinor !== null ? { receivedMinor } : {}),
+        }),
       });
+      setChangeMinor(paid.changeMinor);
+      setReceived('');
       keys.done(signature);
       await reload();
       const refreshed = await apiFetch<{ order: OrderView }>(`/api/orders/${selected.id}`);
@@ -732,6 +765,30 @@ export function CashierScreen({
                   className="rounded-lg border border-neutral-300 px-3 py-2 text-base"
                   placeholder={t('cashier.partAmount')}
                 />
+              ) : null}
+
+              {method === 'CASH' ? (
+                <div className="flex flex-col gap-1">
+                  <label className="flex flex-col gap-0.5 text-[11px] text-neutral-500">
+                    {t('cashier.received')}
+                    <input
+                      value={received}
+                      onChange={(event) => setReceived(event.target.value)}
+                      inputMode="decimal"
+                      className="rounded-lg border border-neutral-300 px-3 py-2 text-base"
+                    />
+                  </label>
+                  {changePreview > 0 ? (
+                    <span className="text-xs font-medium text-neutral-700">
+                      {t('cashier.change')}: <bdi>{formatMoney(changePreview, currency)}</bdi>
+                    </span>
+                  ) : null}
+                  {changeMinor !== null ? (
+                    <span className="text-xs text-green-700">
+                      {t('cashier.changeGiven')}: <bdi>{formatMoney(changeMinor, currency)}</bdi>
+                    </span>
+                  ) : null}
+                </div>
               ) : null}
 
               <button

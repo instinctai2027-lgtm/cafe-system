@@ -1,16 +1,17 @@
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { auditLogs, orderItems, payments } from '@/db/schema';
-import { SEED } from '@/db/seed-data';
+import { DEMO_MANAGER_PIN, SEED } from '@/db/seed-data';
 import { AppError } from '@/server/errors';
 import { createStaffOrder } from '@/server/services/create-order';
 import { editOrder } from '@/server/services/edit-order';
 import { loadOrderView } from '@/server/services/order-view';
 import { recordPayment } from '@/server/services/payments';
-import { actorFor, closeDb, db, seed, stockMilli } from '../helpers/db';
+import { actorFor, closeDb, db, openDrawer, seed, stockMilli } from '../helpers/db';
 
 beforeAll(async () => {
   await seed();
+  await openDrawer();
 });
 afterAll(async () => {
   await closeDb();
@@ -113,7 +114,11 @@ describe('editing an order that is already sent', () => {
     const result = await editOrder(db(), {
       actor: cashier,
       orderId,
-      input: { items: [{ productId: SEED.products.espresso, quantity: 1, modifierIds: [] }] },
+      input: {
+        items: [{ productId: SEED.products.espresso, quantity: 1, modifierIds: [] }],
+        managerPin: DEMO_MANAGER_PIN,
+        refundReason: 'customer changed the order',
+      },
     });
 
     const refund = (before?.totalMinor ?? 0) - result.order.totalMinor;
@@ -142,7 +147,10 @@ describe('editing an order that is already sent', () => {
     await editOrder(db(), {
       actor: cashier,
       orderId,
-      input: { items: [{ productId: SEED.products.espresso, quantity: 1, modifierIds: [] }] },
+      input: {
+        items: [{ productId: SEED.products.espresso, quantity: 1, modifierIds: [] }],
+        managerPin: DEMO_MANAGER_PIN,
+      },
     });
 
     const entries = await db()

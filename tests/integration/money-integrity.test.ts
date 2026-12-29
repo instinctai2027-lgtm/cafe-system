@@ -6,11 +6,14 @@ import { createStaffOrder } from '@/server/services/create-order';
 import { recordPayment, refundPayment, sumCompletedPayments } from '@/server/services/payments';
 import { closeShift, openShift } from '@/server/services/shifts';
 import { transitionOrder } from '@/server/services/transition-order';
-import { db, seed, closeDb, actorFor } from '../helpers/db';
+import { actorFor, closeDb, db, openDrawer, seed } from '../helpers/db';
 
 let customerId = '';
+/** The drawer these tests sell into; cash cannot be taken without one. */
+let drawerShiftId = '';
 beforeEach(async () => {
   await seed();
+  drawerShiftId = await openDrawer(SEED.branchMaadi, 'cashier.maadi@demo.local', 10_000);
   const [customer] = await db()
     .insert(customers)
     .values({ tenantId: SEED.org, name: 'Money Test', phone: '+201099999999', barcode: 'MONEY-TEST' })
@@ -59,21 +62,19 @@ describe('money integrity', () => {
 
   it('closes the drawer on the float after a sale is fully refunded', async () => {
     const actor = await actorFor('cashier.maadi@demo.local');
-    const shift = await openShift(db(), { actor, input: { branchId: SEED.branchMaadi, openingFloatMinor: 10_000 } });
     const { order: o } = await order('drawer');
     const paid = await pay(actor, o.id, o.totalMinor, 'money-pay-drawer');
     await refund(paid.payment.id, o.totalMinor);
-    const closed = await closeShift(db(), { actor, shiftId: shift.id, input: { countedCashMinor: 10_000 } });
+    const closed = await closeShift(db(), { actor, shiftId: drawerShiftId, input: { countedCashMinor: 10_000 } });
     expect(closed.zReport.expectedCashMinor).toBe(10_000);
     expect(closed.zReport.netSalesMinor).toBe(0);
   });
 
   it('takes a later cash refund out of the open drawer, not the closed one', async () => {
     const actor = await actorFor('cashier.maadi@demo.local');
-    const first = await openShift(db(), { actor, input: { branchId: SEED.branchMaadi, openingFloatMinor: 0 } });
     const { order: o } = await order('later');
     const paid = await pay(actor, o.id, o.totalMinor, 'money-pay-later');
-    await closeShift(db(), { actor, shiftId: first.id, input: { countedCashMinor: o.totalMinor } });
+    await closeShift(db(), { actor, shiftId: drawerShiftId, input: { countedCashMinor: 10_000 + o.totalMinor } });
     const second = await openShift(db(), { actor, input: { branchId: SEED.branchMaadi, openingFloatMinor: 10_000 } });
     const result = await refund(paid.payment.id, o.totalMinor);
     expect(result.payment.shiftId).toBe(second.id);

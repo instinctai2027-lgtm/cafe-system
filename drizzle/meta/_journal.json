@@ -232,6 +232,27 @@
       "when": 1798513050673,
       "tag": "0032_product_modifier_prices",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798513050674,
+      "tag": "0033_customer_phone_optional",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798513050675,
+      "tag": "0034_owner_pin_recoveries",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798513050676,
+      "tag": "0035_kiosk_devices",
+      "breakpoints": true
     }
   ]
 }

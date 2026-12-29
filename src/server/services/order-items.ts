@@ -6,6 +6,7 @@ import type { OrderItemStatus, OrderStatus } from '@/lib/orders/types';
 import { assertBranchAccess, assertCan, resolveTenantScope } from '@/server/auth/actor';
 import type { SessionActor } from '@/server/auth/session';
 import { errors } from '@/server/errors';
+import { verifyManagerPin } from './manager-approval';
 import { writeAuditLog } from './audit';
 import { loadOrderView, type OrderView } from './order-view';
 import { enqueueOutboxEvent } from './outbox';
@@ -169,6 +170,9 @@ export async function updateStationStatus(
     orderId: string;
     stations: readonly string[];
     status: 'IN_PREP' | 'READY';
+    /** Required to take a finished ticket back to in-progress. */
+    managerPin?: string;
+    reason?: string;
     meta?: { ip?: string | null; userAgent?: string | null };
   },
 ): Promise<{ order: OrderView }> {
@@ -195,9 +199,52 @@ export async function updateStationStatus(
     );
     if (mine.length === 0) throw errors.notFound('This station has nothing left on the ticket.');
 
-    const allowed = ALLOWED_FROM[params.status] ?? [];
+    /**
+     * Undo: a finished ticket goes back on the board, with a manager's signature.
+     *
+     * A cook taps READY on the wrong ticket, or the pass finds a plate that is not
+     * what the ticket says. Without this the only way back was to cancel and ring
+     * the order again, which loses the ticket number and the kitchen's own history.
+     * Money is not involved, but work already handed over is, so the move needs
+     * approval and it is written down with who gave it.
+     */
+    const undo = params.status === 'IN_PREP';
+    const undoable = undo ? mine.filter((item) => item.status === 'READY') : [];
+    let undoApprovedBy: string | null = null;
+    if (undoable.length > 0) {
+      if (!params.managerPin) {
+        throw errors.managerApprovalRequired(
+          'Putting a finished ticket back needs a manager PIN.',
+          [{ field: 'managerPin', message: 'Manager approval required', items: undoable.length }],
+        );
+      }
+      const approval = await verifyManagerPin(tx, {
+        tenantId,
+        branchId: order.branchId,
+        pin: params.managerPin,
+      });
+      undoApprovedBy = approval.managerUserId;
+    }
+
+    const allowed = undo
+      ? (['PENDING', 'READY'] as readonly OrderItemStatus[])
+      : (ALLOWED_FROM[params.status] ?? []);
     const moving = mine.filter((item) => allowed.includes(item.status));
     if (moving.length === 0) {
+      /**
+       * A second tap, or a retried request, is not an error.
+       *
+       * A ticket that is already where it was asked to go answers with the order
+       * as it stands: the screen that double-fired, or the browser that retried a
+       * request whose reply was lost, gets the same state instead of a red banner.
+       * Only a move that genuinely cannot happen - PENDING straight to READY, for
+       * example - is refused.
+       */
+      if (mine.every((item) => item.status === params.status)) {
+        const view = await loadOrderView(tx, tenantId, order.id);
+        if (!view) throw errors.internal('The order could not be loaded.');
+        return { order: view };
+      }
       throw errors.invalidTransition(`Nothing on this ticket can move to ${params.status}.`);
     }
 
@@ -239,8 +286,18 @@ export async function updateStationStatus(
       action: 'order.station_status_changed',
       entityType: 'order',
       entityId: order.id,
-      before: { station: params.stations.join(','), items: mine.map((item) => item.status) },
-      after: { status: params.status, orderStatus: updatedStatus, items: moving.length },
+      // Per item, with what it was and what it became: this is the ticket's own
+      // history, and a shift can be read back from it line by line.
+      before: {
+        station: params.stations.join(','),
+        items: mine.map((item) => ({ id: item.id, status: item.status })),
+      },
+      after: {
+        status: params.status,
+        orderStatus: updatedStatus,
+        items: moving.map((item) => ({ id: item.id, status: params.status })),
+        ...(undoApprovedBy ? { undoApprovedBy, reason: params.reason ?? null } : {}),
+      },
       ip: params.meta?.ip ?? null,
       userAgent: params.meta?.userAgent ?? null,
     });

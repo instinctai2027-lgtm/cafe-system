@@ -249,7 +249,7 @@ describe('account page data', () => {
       tenantId: SEED.org,
       customerId: customer,
       name: row[0]!.name,
-      phone: row[0]!.phone,
+      phone: row[0]!.phone ?? null,
       barcode: row[0]!.barcode,
       createdAt: row[0]!.createdAt,
     });

@@ -240,7 +240,8 @@ export interface CustomerAccountView {
   readonly customer: {
     id: string;
     name: string;
-    phone: string;
+    /** Null when no number was given; the account is still a complete record. */
+    phone: string | null;
     barcode: string;
     createdAt: string;
   };
@@ -271,7 +272,7 @@ export async function getCustomerAccount(
     tenantId: string;
     customerId: string;
     name: string;
-    phone: string;
+    phone: string | null;
     barcode: string;
     createdAt: Date;
   },

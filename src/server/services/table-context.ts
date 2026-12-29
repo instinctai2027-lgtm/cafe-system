@@ -3,6 +3,7 @@ import type { Db } from '@/db';
 import { branches, diningTables, organizations, userBranches, users } from '@/db/schema';
 import { AppError, errors } from '@/server/errors';
 import type { BranchContext } from './menu-context';
+import { resolveKioskByToken } from './kiosk-devices';
 
 /**
  * Public ordering context.
@@ -63,7 +64,22 @@ export async function resolveTableByQrToken(db: Db, token: string): Promise<Tabl
   };
 }
 
-export async function resolveBranchByKioskToken(db: Db, token: string): Promise<BranchContext> {
+/**
+ * The branch a kiosk may order for, from the credential on that device.
+ *
+ * A kiosk is a device, not a code for the whole branch: the credential belongs to
+ * one row in kiosk_devices, and a revoked or expired row stops resolving here on
+ * the next request. The branch-level shared code is no longer accepted for
+ * ordering at all - that is the point of the change - so the only thing that
+ * resolves is a real device.
+ */
+export async function resolveBranchByKioskToken(
+  db: Db,
+  token: string,
+): Promise<BranchContext & { deviceId: string }> {
+  const device = await resolveKioskByToken(db, token);
+  if (!device) throw errors.notFound('This kiosk link is no longer active.');
+
   const rows = await db
     .select({
       id: branches.id,
@@ -78,14 +94,14 @@ export async function resolveBranchByKioskToken(db: Db, token: string): Promise<
     })
     .from(branches)
     .innerJoin(organizations, eq(organizations.id, branches.tenantId))
-    .where(eq(branches.kioskToken, token))
+    .where(and(eq(branches.id, device.branchId), eq(branches.tenantId, device.tenantId)))
     .limit(1);
 
   const row = rows[0];
   if (!row || !row.isActive || !row.organizationActive) {
     throw errors.notFound('This kiosk link is no longer active.');
   }
-  return row;
+  return { ...row, deviceId: device.deviceId };
 }
 
 export interface DisplayScreenContext {
